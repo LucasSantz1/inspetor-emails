@@ -1,0 +1,27 @@
+# Caddy: HTTPS automático (Let's Encrypt) na frente do app.
+# DOMAIN vem do .env. Com DOMAIN=localhost, o Caddy usa um certificado local de teste.
+{$DOMAIN:localhost} {
+	encode zstd gzip
+
+	header {
+		Strict-Transport-Security "max-age=31536000; includeSubDomains"
+		-Server
+		-X-Powered-By
+	}
+
+	# Só HTTPS moderno (TLS 1.2 e 1.3).
+	tls {
+		protocols tls1.2 tls1.3
+	}
+
+	# O app recebe o IP real do usuário em X-Forwarded-For (TRUST_PROXY=true).
+	reverse_proxy app:3000 {
+		health_uri /api/health
+		health_interval 30s
+	}
+
+	log {
+		output stdout
+		format json
+	}
+}

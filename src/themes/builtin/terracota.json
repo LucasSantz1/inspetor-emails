@@ -1,0 +1,37 @@
+{
+  "$schema": "../schema-v1.json",
+  "format": 1,
+  "id": "terracota",
+  "name": "Terracota",
+  "author": "Inspetor de E-mails",
+  "version": "1.0.0",
+  "description": "Tons quentes de barro, acolhedores e elegantes.",
+  "license": "CC0-1.0",
+  "colors": {
+    "light": {
+      "primary": "#a8401b",
+      "primaryForeground": "#ffffff",
+      "background": "#fffaf6",
+      "sidebar": "#fbefe7",
+      "sidebarForeground": "#3a1b0e",
+      "accent": "#f7e4d8",
+      "border": "#ecd5c6",
+      "muted": "#f6ebe3",
+      "mutedForeground": "#74513f"
+    },
+    "dark": {
+      "background": "#1b120e",
+      "foreground": "#f6e9e1",
+      "card": "#241813",
+      "primary": "#f08a5d",
+      "primaryForeground": "#2a1006",
+      "sidebar": "#21160f",
+      "sidebarForeground": "#f6e9e1",
+      "accent": "#3a2519",
+      "muted": "#2e1f17",
+      "mutedForeground": "#c4a796",
+      "border": "#3d2a1f"
+    }
+  },
+  "radius": 0.875
+}

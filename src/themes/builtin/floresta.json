@@ -1,0 +1,33 @@
+{
+  "$schema": "../schema-v1.json",
+  "format": 1,
+  "id": "floresta",
+  "name": "Floresta",
+  "author": "Inspetor de E-mails",
+  "version": "1.0.0",
+  "description": "Verde sóbrio, lembra natureza e confiança.",
+  "license": "CC0-1.0",
+  "colors": {
+    "light": {
+      "primary": "#1f6f43",
+      "primaryForeground": "#ffffff",
+      "sidebar": "#eef6f0",
+      "sidebarForeground": "#13281b",
+      "accent": "#e2f0e6",
+      "border": "#d2e5d8"
+    },
+    "dark": {
+      "background": "#0d1a12",
+      "foreground": "#e5f2e9",
+      "card": "#12241a",
+      "primary": "#5fd08f",
+      "primaryForeground": "#062012",
+      "sidebar": "#10201a",
+      "sidebarForeground": "#e5f2e9",
+      "accent": "#173526",
+      "muted": "#183022",
+      "mutedForeground": "#9cbfaa",
+      "border": "#21402f"
+    }
+  }
+}

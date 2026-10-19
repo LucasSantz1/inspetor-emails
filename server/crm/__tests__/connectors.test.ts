@@ -1,0 +1,409 @@
+import type { CrmConnection } from '../../../src/shared/crm-api.js';
+import type { ServerConfig } from '../../mail/config.js';
+import { overrideEndpoints } from '../endpoints.js';
+import { handleCrmRequest } from '../handlers.js';
+import { createHttpClient } from '../http.js';
+import { clearFeedCache } from '../providers/feed.js';
+import { startFakeCrm } from './fake-crm-server.js';
+
+const config: ServerConfig = {
+  accessCode: 'codigo-de-teste-123',
+  requireAccessCode: true,
+  allowedHosts: [],
+  allowPrivateHosts: true,
+  crmAllowedHosts: [],
+};
+
+let fake: Awaited<ReturnType<typeof startFakeCrm>>;
+let restore: () => void;
+
+beforeAll(async () => {
+  fake = await startFakeCrm();
+  restore = overrideEndpoints({
+    hubspot: `${fake.base}/hubspot`,
+    pipedrive: `${fake.base}/pipedrive`,
+    rdstation: `${fake.base}/rd`,
+    jetimob: `${fake.base}/jetimob`,
+    imobibrasilLeads: `${fake.base}/leads`,
+  });
+});
+afterAll(async () => {
+  restore();
+  await fake.close();
+});
+beforeEach(() => {
+  fake.requests.length = 0;
+  clearFeedCache();
+});
+
+const call = (op: string, body: unknown, code = config.accessCode!) =>
+  handleCrmRequest(op, 'POST', body, code, config);
+
+async function ok<T = Record<string, unknown>>(op: string, body: unknown): Promise<T> {
+  const r = await call(op, body);
+  if (!r.body.ok) throw new Error(`${r.body.error.code}: ${r.body.error.message}`);
+  return r.body.data as T;
+}
+
+const conn = (
+  provider: string,
+  settings: Record<string, string> = {},
+  secrets: Record<string, string> = {},
+): CrmConnection => ({
+  provider,
+  settings,
+  secrets,
+});
+
+describe('regras gerais', () => {
+  it('exige o código de acesso da equipe', async () => {
+    const r = await call(
+      'test',
+      { connection: conn('feed-xml', { feedUrl: `${fake.base}/feed/vrsync.xml` }) },
+      'errado',
+    );
+    expect(r.status).toBe(401);
+    expect(fake.requests).toHaveLength(0);
+  });
+
+  it('recusa integração planejada, desconhecida ou com campo obrigatório vazio', async () => {
+    expect((await call('test', { connection: conn('salesforce') })).body).toMatchObject({
+      ok: false,
+      error: { code: 'NOT_SUPPORTED' },
+    });
+    expect((await call('test', { connection: conn('nao-existe') })).body).toMatchObject({
+      ok: false,
+      error: { code: 'NOT_SUPPORTED' },
+    });
+    expect((await call('test', { connection: conn('vista', { host: 'x' }) })).body).toMatchObject({
+      ok: false,
+      error: { code: 'BAD_REQUEST', message: 'Preencha “Chave da API”.' },
+    });
+  });
+
+  it('descarta campos que não são do catálogo e não aceita segredo como campo comum', async () => {
+    await ok('test', { connection: conn('hubspot', { token: 'tok-hub' }, { token: 'tok-hub', extra: 'x' }) });
+    const r = await call('test', { connection: conn('hubspot', { token: 'tok-hub' }) });
+    expect(r.body).toMatchObject({
+      ok: false,
+      error: { message: 'Preencha “Token do aplicativo privado”.' },
+    });
+  });
+
+  it('recusa operação sem suporte no conector', async () => {
+    const r = await call('contacts', {
+      connection: conn('kenlo', { feedUrl: `${fake.base}/feed/vrsync.xml` }),
+      query: 'maria',
+    });
+    expect(r.body).toMatchObject({ ok: false, error: { code: 'NOT_SUPPORTED' } });
+  });
+});
+
+describe('XML dos portais (ImobiBrasil, Kenlo, outros)', () => {
+  const feed = (provider = 'feed-xml') =>
+    conn(provider, { feedUrl: `${fake.base}/feed/vrsync.xml`, name: 'Imobzi' });
+
+  it('testa, busca e reaproveita o XML baixado', async () => {
+    const t = await ok<{ message: string; capabilities: string[] }>('test', { connection: feed() });
+    expect(t.message).toBe('3 imóveis encontrados no XML.');
+    expect(t.capabilities).toEqual(['properties']);
+    const r = await ok<{ properties: { code: string }[]; total: number }>('properties', {
+      connection: feed(),
+      query: { text: 'jacarei', purpose: 'aluguel' },
+    });
+    expect(r.properties.map((p) => p.code)).toEqual(['KT0789']);
+    expect(fake.requests.filter((q) => q.path === '/feed/vrsync.xml')).toHaveLength(1);
+  });
+
+  it('segue redirecionamento e explica link errado', async () => {
+    const r = await ok<{ message: string }>('test', {
+      connection: conn('kenlo', { feedUrl: `${fake.base}/feed/redirect` }),
+    });
+    expect(r.message).toMatch(/3 imóveis/);
+    const bad = await call('test', {
+      connection: conn('kenlo', { feedUrl: `${fake.base}/feed/nao-existe` }),
+    });
+    expect(bad.body).toMatchObject({ ok: false, error: { code: 'BAD_RESPONSE' } });
+    if (!bad.body.ok) expect(bad.body.error.message).toMatch(/Kenlo Imob respondeu “não encontrado”/);
+  });
+
+  it('cadastra lead no ImobiBrasil com os campos da API documentada', async () => {
+    const connection = conn(
+      'imobibrasil',
+      { feedUrl: `${fake.base}/feed/vrsync.xml`, leadWebsite: 'www.exemplo.com.br', leadOrigem: 'inspetor' },
+      { leadToken: 'tok-lead' },
+    );
+    const r = await ok<{ message: string }>('lead', {
+      connection,
+      lead: { name: 'Maria', email: 'maria@cliente.com', message: 'Quero visitar', propertyCode: 'AP0123' },
+    });
+    expect(r.message).toBe('Lead cadastrado no ImobiBrasil.');
+    const sent = fake.requests.find((q) => q.path === '/leads')!;
+    expect(sent.headers.token).toBe('tok-lead');
+    expect(JSON.parse(sent.body)).toMatchObject({
+      nome: 'Maria',
+      email: 'maria@cliente.com',
+      referencia: 'AP0123',
+      captacao: 'E-mail',
+      origem: 'inspetor',
+      website: 'www.exemplo.com.br',
+    });
+    const bad = await call('lead', {
+      connection: { ...connection, secrets: { leadToken: 'outro' } },
+      lead: { name: 'M', email: 'm@c.com', message: '' },
+    });
+    expect(bad.body).toMatchObject({ ok: false, error: { code: 'AUTH_FAILED' } });
+    const missing = await call('lead', {
+      connection: conn('imobibrasil', { feedUrl: 'https://x/feed.xml' }),
+      lead: { name: 'M', email: 'm@c.com', message: '' },
+    });
+    expect(missing.body).toMatchObject({ ok: false, error: { code: 'NOT_SUPPORTED' } });
+  });
+});
+
+describe('Vista', () => {
+  const vista = (key = 'chave-vista') =>
+    conn('vista', { host: `${fake.base}/vista`, propertyUrl: 'https://site.com/imovel/{codigo}' }, { key });
+
+  it('conecta, conta imóveis e recusa chave errada', async () => {
+    expect((await ok<{ message: string }>('test', { connection: vista() })).message).toBe(
+      'Conectado: 2 imóveis no Vista.',
+    );
+    expect((await call('test', { connection: vista('errada') })).body).toMatchObject({
+      ok: false,
+      error: { code: 'AUTH_FAILED' },
+    });
+  });
+
+  it('busca imóveis, repete com campos mínimos se a conta recusar algum, e tenta a cidade', async () => {
+    const r = await ok<{ properties: Record<string, unknown>[] }>('properties', {
+      connection: vista(),
+      query: { text: 'jacareí', purpose: 'aluguel' },
+    });
+    expect(r.properties).toHaveLength(1);
+    expect(r.properties[0]).toMatchObject({
+      code: '102',
+      rentPrice: 2500,
+      purpose: 'aluguel',
+      url: 'https://site.com/imovel/102',
+    });
+    const first = fake.requests.find((q) => q.path === '/vista/imoveis/listar')!;
+    expect(first.headers.accept).toBe('application/json');
+    const byCode = await ok<{ properties: Record<string, unknown>[] }>('properties', {
+      connection: vista(),
+      query: { text: '101' },
+    });
+    expect(byCode.properties[0]).toMatchObject({
+      code: '101',
+      salePrice: 380000,
+      bedrooms: 2,
+      photo: 'https://cdn.vistahost.com.br/101.jpg',
+    });
+  });
+
+  it('acha cliente pelo e-mail', async () => {
+    const r = await ok<{ contacts: unknown[] }>('contacts', {
+      connection: vista(),
+      query: 'maria@cliente.com',
+    });
+    expect(r.contacts).toEqual([
+      { id: '9', name: 'Maria Souza', emails: ['maria@cliente.com'], phones: ['(12) 99999-0000'] },
+    ]);
+  });
+});
+
+describe('Jetimob', () => {
+  const jet = conn('jetimob', {}, { key: 'chave-jet' });
+
+  it('busca por código direto na API e por texto na lista completa (paginada)', async () => {
+    expect((await ok<{ message: string }>('test', { connection: jet })).message).toBe(
+      'Conectado: 150 imóveis no Jetimob.',
+    );
+    const code = await ok<{ properties: { code: string; photo: string }[] }>('properties', {
+      connection: jet,
+      query: { text: '1005' },
+    });
+    expect(code.properties[0]).toMatchObject({ code: '1005', photo: 'https://img.jetimob.com/1005.jpg' });
+    const text = await ok<{ properties: { code: string }[] }>('properties', {
+      connection: jet,
+      query: { text: 'parque california' },
+    });
+    expect(text.properties.map((p) => p.code)).toEqual(['1149']);
+    expect(fake.requests.filter((q) => q.query.get('page') === '2')).toHaveLength(1);
+  });
+
+  it('recusa chave com caracteres estranhos antes de chamar a API', async () => {
+    const r = await call('test', { connection: conn('jetimob', {}, { key: '../admin' }) });
+    expect(r.body).toMatchObject({ ok: false, error: { code: 'BAD_REQUEST' } });
+  });
+});
+
+describe('CRMs de vendas', () => {
+  it('HubSpot: busca exata por e-mail com token Bearer', async () => {
+    const r = await ok<{ contacts: unknown[] }>('contacts', {
+      connection: conn('hubspot', { portalId: '123' }, { token: 'tok-hub' }),
+      query: 'joao@cliente.com',
+    });
+    expect(r.contacts).toEqual([
+      {
+        id: '51',
+        name: 'João Lima',
+        emails: ['joao@cliente.com'],
+        phones: ['+55 12 98888-1111'],
+        company: 'Lima Engenharia',
+        url: 'https://app.hubspot.com/contacts/123/record/0-1/51',
+      },
+    ]);
+    const sent = JSON.parse(fake.requests.at(-1)!.body);
+    expect(sent.filterGroups[0].filters[0]).toEqual({
+      propertyName: 'email',
+      operator: 'EQ',
+      value: 'joao@cliente.com',
+    });
+  });
+
+  it('Pipedrive: valida subdomínio e normaliza e-mails/telefones', async () => {
+    const connection = conn('pipedrive', { domain: 'exemplo' }, { token: 'tok-pipe' });
+    expect((await ok<{ message: string }>('test', { connection })).message).toBe(
+      'Conectado ao Pipedrive de Imobiliária Exemplo.',
+    );
+    const r = await ok<{ contacts: Record<string, unknown>[] }>('contacts', {
+      connection,
+      query: 'ana@cliente.com',
+    });
+    expect(r.contacts[0]).toMatchObject({
+      name: 'Ana Paula',
+      emails: ['ana@cliente.com'],
+      phones: ['12 3333-4444'],
+      company: 'Paula ME',
+    });
+    const sent = fake.requests.at(-1)!;
+    expect(sent.query.get('fields')).toBe('email');
+    expect(sent.query.get('exact_match')).toBe('true');
+    const bad = await call('contacts', {
+      connection: conn('pipedrive', { domain: 'evil.com/x' }, { token: 'tok-pipe' }),
+      query: 'ana',
+    });
+    expect(bad.body).toMatchObject({ ok: false, error: { code: 'BAD_REQUEST' } });
+  });
+
+  it('RD Station CRM: confirma o e-mail exato', async () => {
+    const r = await ok<{ contacts: { id: string }[] }>('contacts', {
+      connection: conn('rdstation-crm', {}, { token: 'tok-rd' }),
+      query: 'carla@cliente.com',
+    });
+    expect(r.contacts.map((c) => c.id)).toEqual(['a2']);
+  });
+
+  it('Bitrix24: usa o webhook e monta o link do contato', async () => {
+    const connection = conn('bitrix24', {}, { webhookUrl: `${fake.base}/rest/1/abc123/` });
+    const r = await ok<{ contacts: Record<string, unknown>[] }>('contacts', {
+      connection,
+      query: 'bia@cliente.com',
+    });
+    expect(r.contacts[0]).toMatchObject({
+      name: 'Bia Ramos',
+      emails: ['bia@cliente.com'],
+      url: `${fake.base}/crm/contact/details/33/`,
+    });
+    const wrong = await call('test', {
+      connection: conn('bitrix24', {}, { webhookUrl: `${fake.base}/rest/1/zzz/` }),
+    });
+    expect(wrong.body).toMatchObject({ ok: false, error: { code: 'AUTH_FAILED' } });
+    const malformed = await call('test', {
+      connection: conn('bitrix24', {}, { webhookUrl: `${fake.base}/qualquer` }),
+    });
+    expect(malformed.body).toMatchObject({ ok: false, error: { code: 'BAD_REQUEST' } });
+  });
+});
+
+describe('API personalizada', () => {
+  const custom = () =>
+    conn(
+      'custom',
+      {
+        name: 'Meu CRM',
+        contactsUrl: `${fake.base}/custom/clientes?busca={q}`,
+        propertiesUrl: `${fake.base}/custom/imoveis`,
+        headerName: 'X-Api-Key',
+        contactsPath: 'dados',
+        contactMap: '{"id":"codigo","email":"contato.email","phone":"contato.celular"}',
+        propertyMap: '{"code":"ref","salePrice":"preco","neighborhood":"local.bairro","city":"local.cidade"}',
+      },
+      { headerValue: 'segredo' },
+    );
+
+  it('mapeia clientes e imóveis pelos caminhos informados', async () => {
+    expect((await ok<{ message: string }>('test', { connection: custom() })).message).toMatch(
+      /clientes OK.*imóveis OK \(2 imóveis lidos\)/,
+    );
+    const c = await ok<{ contacts: unknown[] }>('contacts', { connection: custom(), query: 'paulo' });
+    expect(c.contacts).toEqual([
+      { id: '1', name: 'Paulo Reis', emails: ['paulo@cliente.com'], phones: ['12 9 1111-2222'] },
+    ]);
+    // Sem {q} no endereço de imóveis: o filtro por texto é feito aqui.
+    const p = await ok<{ properties: Record<string, unknown>[] }>('properties', {
+      connection: custom(),
+      query: { text: 'rio comprido' },
+    });
+    expect(p.properties).toEqual([
+      expect.objectContaining({ code: 'T-2', title: 'Terreno 500 m²', salePrice: 320000, purpose: 'venda' }),
+    ]);
+  });
+
+  it('explica JSON inválido e token recusado (sem mostrar o endereço com segredo)', async () => {
+    const bad = await call('contacts', {
+      connection: { ...custom(), settings: { ...custom().settings, contactMap: '{nome' } },
+      query: 'paulo',
+    });
+    expect(bad.body).toMatchObject({ ok: false, error: { code: 'BAD_REQUEST' } });
+    const denied = await call('contacts', {
+      connection: { ...custom(), secrets: { headerValue: 'x' } },
+      query: 'paulo',
+    });
+    expect(denied.body).toMatchObject({
+      ok: false,
+      error: { code: 'AUTH_FAILED', message: expect.stringContaining('Meu CRM') },
+    });
+  });
+});
+
+describe('proteções de rede', () => {
+  const strict = createHttpClient({ allowPrivateHosts: false, allowedHosts: [] });
+
+  it('bloqueia localhost, IP interno e http sem TLS', async () => {
+    await expect(strict('https://127.0.0.1/x')).rejects.toMatchObject({ code: 'HOST_NOT_ALLOWED' });
+    await expect(strict('https://localhost/x')).rejects.toMatchObject({ code: 'HOST_NOT_ALLOWED' });
+    await expect(strict('https://[::1]/x')).rejects.toMatchObject({ code: 'HOST_NOT_ALLOWED' });
+    await expect(strict('http://example.com/x')).rejects.toMatchObject({ code: 'BAD_REQUEST' });
+    await expect(strict('https://user:pass@example.com/x')).rejects.toMatchObject({ code: 'BAD_REQUEST' });
+    await expect(strict('ftp://example.com/x')).rejects.toMatchObject({ code: 'BAD_REQUEST' });
+  });
+
+  it('bloqueia nomes que resolvem para rede interna (checagem na conexão)', async () => {
+    await expect(strict('https://localtest.me/')).rejects.toMatchObject({
+      code: expect.stringMatching(/HOST_NOT_ALLOWED|CONNECTION_FAILED/),
+    });
+  });
+
+  it('respeita CRM_ALLOWED_HOSTS, exceto para endereços fixos dos fornecedores', async () => {
+    const listed = createHttpClient({ allowPrivateHosts: false, allowedHosts: ['*.exemplo.com.br'] });
+    await expect(listed('https://outro.com/feed.xml')).rejects.toMatchObject({ code: 'HOST_NOT_ALLOWED' });
+    await expect(listed('https://127.0.0.1/x', { fixedHost: true })).rejects.toMatchObject({
+      code: 'HOST_NOT_ALLOWED',
+    });
+  });
+
+  it('limita o tamanho da resposta', async () => {
+    const lax = createHttpClient({ allowPrivateHosts: true, allowedHosts: [] });
+    await expect(lax(`${fake.base}/feed/huge`, { maxBytes: 1024 * 1024 })).rejects.toMatchObject({
+      code: 'PAYLOAD_TOO_LARGE',
+    });
+  });
+
+  it('descompacta gzip', async () => {
+    const lax = createHttpClient({ allowPrivateHosts: true, allowedHosts: [] });
+    const res = await lax(`${fake.base}/jetimob/webservice/chave-jet/imoveis?page=1&pageSize=1`);
+    expect(JSON.parse(res.text()).total).toBe(150);
+  });
+});

@@ -1,0 +1,33 @@
+{
+  "$schema": "../schema-v1.json",
+  "format": 1,
+  "id": "oceano",
+  "name": "Oceano",
+  "author": "Inspetor de E-mails",
+  "version": "1.0.0",
+  "description": "Azul calmo, bom para atendimento e escritórios.",
+  "license": "CC0-1.0",
+  "colors": {
+    "light": {
+      "primary": "#0b5cad",
+      "primaryForeground": "#ffffff",
+      "sidebar": "#eef5fc",
+      "sidebarForeground": "#0d2238",
+      "accent": "#e3eefa",
+      "border": "#d3e2f2"
+    },
+    "dark": {
+      "background": "#0b1622",
+      "foreground": "#e6eef7",
+      "card": "#102033",
+      "primary": "#6cb4ff",
+      "primaryForeground": "#06213d",
+      "sidebar": "#0e1c2c",
+      "sidebarForeground": "#e6eef7",
+      "accent": "#17304a",
+      "muted": "#17283b",
+      "mutedForeground": "#9fb3c8",
+      "border": "#1f3650"
+    }
+  }
+}

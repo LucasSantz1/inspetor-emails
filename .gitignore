@@ -1,0 +1,14 @@
+node_modules
+dist
+dist-server
+coverage
+*.local
+.vercel
+.DS_Store
+# nunca versionar e-mails reais
+*.eml
+fixtures-privados/
+.env
+.env.local
+.env.*.local
+relatorio-detector.md

@@ -1,0 +1,35 @@
+{
+  "$schema": "../schema-v1.json",
+  "format": 1,
+  "id": "praia",
+  "name": "Praia",
+  "author": "Comunidade Inspetor (exemplo)",
+  "version": "1.0.0",
+  "description": "Areia e mar: exemplo de tema enviado pela comunidade.",
+  "license": "CC0-1.0",
+  "colors": {
+    "light": {
+      "primary": "#0f6e7c",
+      "primaryForeground": "#ffffff",
+      "background": "#fffdf7",
+      "sidebar": "#f5efe1",
+      "sidebarForeground": "#2b2a24",
+      "accent": "#e6f2f1",
+      "border": "#e7dfcb"
+    },
+    "dark": {
+      "background": "#10181a",
+      "foreground": "#eaf2f1",
+      "card": "#152124",
+      "primary": "#5cc8d6",
+      "primaryForeground": "#052a30",
+      "sidebar": "#132022",
+      "sidebarForeground": "#eaf2f1",
+      "accent": "#1b3135",
+      "muted": "#1a2a2d",
+      "mutedForeground": "#9fb9bb",
+      "border": "#24393c"
+    }
+  },
+  "radius": 0.75
+}

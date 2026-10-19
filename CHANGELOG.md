@@ -1,0 +1,336 @@
+# Histórico de versões
+
+Formato baseado em [Keep a Changelog](https://keepachangelog.com/pt-BR/1.1.0/) e
+[versionamento semântico](https://semver.org/lang/pt-BR/). Antes da 1.0, versões `0.x` podem mudar
+sem aviso.
+
+## [Não lançado]
+
+Próximos passos na [ROADMAP.md](ROADMAP.md) (R0 · Uso em casa).
+
+## [0.13.0] · 2026-10-19
+
+Sprint 5 (início da R1): PLT-05, PLT-06 e PRD-10. Antecipa a SEC-08 (MFA e sessão em cookie
+seguro), que estava na Sprint 6.
+
+### Adicionado
+
+- **Login da equipe (PLT-05):** com `DATABASE_URL`, cada pessoa entra com e-mail e senha próprios.
+  Tela de primeiro acesso (cria a empresa e o administrador com o `APP_ACCESS_CODE`), entrada com
+  **segundo fator** opcional (aplicativo autenticador, TOTP) e oito códigos de recuperação, troca
+  de senha (encerra as sessões nos outros aparelhos) e "Sair". Sessão expira após 8 horas sem uso
+  e no máximo em 7 dias. A API de e-mail e de CRM passa a exigir sessão. Se outra pessoa entrar
+  no mesmo navegador, o app pede para apagar os dados da anterior.
+- **Equipe (PLT-06):** o administrador convida por link (1, 3 ou 7 dias, uso único, opcionalmente
+  só para um e-mail), cancela convites, vê quem tem segundo fator e o último acesso, e **desativa**
+  ou reativa pessoas; desativar encerra as sessões na hora.
+- **Assinatura com a logo (PRD-10):** assinatura por conta, inserida antes do texto citado e
+  trocada ao mudar o "De". Com a opção ligada, a logo do tema vai **embutida** na mensagem (cid),
+  logo abaixo da assinatura, numa versão HTML gerada no servidor a partir do texto; a versão em
+  texto continua igual para quem não vê imagens. SVG vira PNG.
+- PostgreSQL: migração `0001_login` (empresas, pessoas, sessões, convites, auditoria com
+  Row-Level Security), aplicada ao subir ou com `npm run db:migrate`. Serviço `db` no
+  `docker-compose.yml` (perfil `equipe`). Guia `docs/login-da-equipe.md` e ADR-0011.
+
+### Segurança
+
+- Senha com pelo menos 12 caracteres, sem as mais comuns nem o nome/e-mail (mesma regra no
+  navegador e no servidor), guardada com scrypt (N=2¹⁷).
+- Cookie `__Host-inspetor_sessao` com `HttpOnly`, `Secure` e `SameSite=Strict`; no banco, só o
+  resumo SHA-256 dos tokens de sessão e de convite. Token do convite depois do `#` do link.
+- Bloqueio: 5 senhas erradas por e-mail ou 20 por IP em 15 minutos bloqueiam por 15 minutos; a
+  mensagem não revela se o e-mail existe (mesmo tempo de resposta).
+- Segredo do segundo fator cifrado com `APP_MASTER_KEY` (AES-256-GCM, amarrado à pessoa); código
+  usado não vale de novo. Produção não sobe com banco e sem chave mestra.
+- Consultas da empresa com Row-Level Security num papel que não pode alterar nem apagar a
+  trilha de auditoria. Testado no PGlite e num PostgreSQL 16 com usuário sem superpoderes.
+- A central de segurança alerta quem entra sem segundo fator.
+
+## [0.12.0] · 2026-10-19
+
+Histórias da R1 antecipadas pelo Product Owner por funcionarem só no navegador (SEG-05, SEG-06,
+SEG-08).
+
+### Adicionado
+
+- **Quem é o remetente (SEG-05):** cartão "Remetente" no e-mail com **Primeira vez que escreve**
+  (ou "primeira vez deste endereço" quando o domínio já é conhecido), quantas vezes já escreveu e
+  desde quando, e a lista dos e-mails anteriores com data, assunto e classificação. O histórico
+  junta todas as pastas deste navegador; a pasta **Enviados** conta "você já escreveu para este
+  endereço". Só e-mails sem alerta viram histórico: golpista que insiste não ganha confiança, e
+  e-mails dele na pasta de spam pesam contra. A lista mostra "1ª vez" ao lado da classificação.
+- **Nota de confiança e selo verde (SEG-06):** nota de 0 a 100 explicada fator a fator (SPF, DKIM,
+  DMARC, histórico, há quanto tempo é conhecido, alertas do detector). O **selo verde** ("Conhecido"
+  na lista) exige SPF e DKIM aprovados, histórico (você já escreveu para ele ou recebeu pelo menos
+  2 e-mails antes) e nenhum alerta. Quem imita um cliente conhecido não herda a confiança dele.
+- **QR Code nas imagens (SEG-08):** o app lê QR Codes de imagens anexadas, embutidas e no corpo
+  do e-mail (jsQR, no próprio navegador, só nas mensagens novas). O destino passa pelas mesmas
+  checagens dos links (IP, hospedagem genérica, encurtador, imitação, domínio novo); "escaneie o QR
+  Code" levando a outro site gera alerta. **QR de Pix** mostra recebedor, cidade, chave e valor; com
+  remetente falso ou e-mail que troca o Pix, vira alerta forte. A aba Links lista os QR Codes.
+- A regra de troca de conta passa a reconhecer "novo Pix", "outro Pix" e "Pix diferente".
+
+### Segurança
+
+- Imagens com mais de 25 milhões de pixels (bomba de descompressão) nem são decodificadas: o
+  tamanho é lido do cabeçalho antes. A imagem nunca é exibida nem enviada a lugar nenhum.
+- O histórico de remetentes fica no navegador, junto da análise, e é cifrado pelo cofre.
+
+### Mudado
+
+- Motor de análise versão 6 e leitor versão 2: as pastas são relidas uma vez para procurar QR
+  Codes.
+
+## [0.11.0] · 2026-10-19
+
+Sprint 4 da R0 (SEG-03, SEG-04, PLT-03). Com ela, todas as histórias da R0 estão entregues.
+
+### Adicionado
+
+- **Domínio recém-criado (SEG-03):** nova regra `new-domain`. Remetente com domínio registrado há
+  menos de 30 dias recebe alerta de atenção; com menos de 7 dias, pesa como golpe. Links para
+  domínios novos também. O servidor consulta a data de registro no RDAP (registro.br, Verisign e a
+  tabela oficial da IANA), só com o nome do domínio, com cache de 7 dias (6 horas quando falha).
+  O navegador pula domínios conhecidos, provedores de e-mail e os das próprias contas, e não
+  pergunta de novo por 7 dias. Sem servidor ou sem resposta, o app segue sem o aviso. Nova
+  operação `/api/mail/domainAge` e variável `DOMAIN_AGE_LOOKUP=off` para desligar.
+- **Revise antes de enviar (SEG-04):** ao enviar, o app avisa quando o texto novo fala em anexo
+  ("segue em anexo", "anexei", "attached"…) e nenhum arquivo foi anexado, e quando um destinatário
+  tem domínio parecido com o de uma conta própria, de um remetente sem alerta da pasta ou de um
+  domínio conhecido, mostrando os dois lado a lado. "Voltar e corrigir" é o botão em foco.
+- **Análise pronta guardada (PLT-03):** a leitura de cada mensagem e a análise da pasta ficam
+  guardadas no navegador (cifradas quando o cofre está ativo). Reabrir uma pasta não relê nem
+  reanalisa nada; mensagem nova é lida sozinha; regras novas refazem só a análise. Leituras de
+  mensagens apagadas saem junto.
+
+### Mudado
+
+- Busca de domínio parecido ficou indexada (rápida com muitos e-mails e muitos domínios
+  conhecidos). Versão do motor de análise: 5.
+
+## [0.10.0] · 2026-10-18
+
+Sprint 3 da R0 (PRD-01, PLT-02).
+
+### Adicionado
+
+- **Conversas com prévia (PRD-01):** a lista agrupa mensagens pela cadeia de respostas
+  (Message-ID, In-Reply-To, References) e, quando faltam esses cabeçalhos, pelo mesmo assunto sem
+  "Re:/Enc:" entre pessoas em comum (assuntos genéricos como "Olá" não juntam). Cada conversa mostra
+  quem escreveu, quantas mensagens, prévia de duas linhas sem citação nem assinatura, não lidas e a
+  pior classificação (um golpe acende a conversa toda). Ao abrir, as mensagens aparecem em ordem e
+  uma barra acima da leitura pula entre elas. Mensagens soltas também ganham prévia de duas linhas.
+  "Agrupar em conversas" pode ser desligado no novo menu **Exibição**.
+- **Painéis ajustáveis (PLT-02):** divisória entre lista e leitura arrastável com mouse ou toque e
+  ajustável pelo teclado (setas, Shift + setas, Home, End, Enter volta ao padrão; duplo clique
+  também), no padrão WAI-ARIA de divisória. Leitura ao lado ou embaixo da lista. Tamanhos e escolhas
+  ficam lembrados neste navegador.
+
+### Corrigido
+
+- Respostas de uma conversa vindas de domínios diferentes eram apontadas como "mesma mensagem de
+  vários domínios" (campanha).
+
+## [0.9.0] · 2026-10-18
+
+Sprint 2 da R0 (SEG-01, PLT-04, SEG-02).
+
+### Adicionado
+
+- **Letra trocada destacada (SEG-02):** nova regra `lookalike-domain` acusa remetente ou link que
+  imita outro domínio por letra parecida («rn» × «m», «vv» × «w», «cl» × «d», letras cirílicas e
+  gregas, acentos, «0» × «o», «1» × «l») ou por erro de digitação proposital (letra a mais, a menos
+  ou trocada de lugar). O leitor mostra o domínio do e-mail e o verdadeiro lado a lado, com a
+  diferença marcada. Compara com bancos, governo, provedores de e-mail, assinatura digital, portais
+  e CRMs imobiliários, comércio e com o **domínio da própria empresa** (golpe do falso diretor).
+- **Precisão medida na CI (SEG-01):** 500 e-mails rotulados sintéticos (180 golpes, 120 spams, 200
+  legítimos, 34 tipos), métricas de acurácia, precisão e detecção, matriz de confusão e relatório no
+  resumo do pull request. A CI falha se alguma métrica principal piorar mais de 0,5 ponto.
+  `CORPUS_DIR` mede e-mails reais anonimizados na máquina de quem testa, sem versioná-los.
+  Guia em `docs/qualidade-do-detector.md`.
+- **Erros com contexto (PLT-04):** erro inesperado ou de conexão gera um código (`E-…` no servidor,
+  `C-…` no navegador), mostrado para a pessoa e gravado no registro JSON com rota, classe e mensagem
+  sem dados pessoais (e-mails, endereços, IPs, documentos, senhas e chaves são removidos). Tela de
+  erro amigável com "Copiar detalhes para o suporte"; um e-mail que quebre a leitura não derruba o
+  app. Falhas fora de pedidos (promessas e exceções sem tratamento) também são registradas.
+- Regra `bank-change`: alerta para pedido de pagar em outra conta ou chave Pix.
+- Marcas novas: DocuSign, Clicksign, ZapSign, D4Sign, ZAP Imóveis, Viva Real, OLX, QuintoAndar,
+  WhatsApp e Magalu.
+
+### Corrigido
+
+- Campanha de spam de vários domínios era classificada como golpe ("suspeito").
+- Muitos pontos de spam levavam ao nível "suspeito" sem nenhum indício de golpe.
+- "Itaú" com acento não era reconhecido como marca no nome do remetente.
+- A tela de erro mostrava a mensagem técnica crua, que podia conter trechos de e-mail.
+
+### Mudado
+
+- Versão do motor de análise 4: pastas antigas são reanalisadas ao abrir.
+
+## [0.8.0] · 2026-10-18
+
+Sprint 1 da R0 (OPS-01).
+
+### Adicionado
+
+- **Imagem Docker publicada a cada versão:** ao criar a tag `vX.Y.Z`, a CI confere se a tag, o
+  `package.json` e o CHANGELOG batem, roda todos os testes, os testes de ataque e o `npm audit`,
+  gera a imagem para amd64 e arm64 e publica no GitHub Container Registry com as etiquetas `0.8.0`,
+  `0.8` e `latest`, com SBOM e proveniência anexados (`.github/workflows/release.yml`).
+- Release no GitHub com as notas do CHANGELOG, o digest da imagem e dois SBOMs CycloneDX
+  (dependências e imagem completa).
+- Instalação pela imagem pronta: `INSPETOR_IMAGE` e `APP_VERSION` no `.env`, depois
+  `docker compose pull && docker compose up -d`. Atualizar e voltar de versão viram uma troca de
+  `APP_VERSION`. Guia em `docs/servidor-proprio.md`, com como conferir SBOM, proveniência e digest.
+- `scripts/release.mjs` (`check` e `notes`), com testes.
+
+## [0.7.0] · 2026-10-18
+
+Versão de segurança. Auditoria completa do código (23 achados, todos os altos e médios corrigidos,
+cada um com um teste que reproduz o ataque) — relatório em
+[docs/seguranca/auditoria-2026-10.md](docs/seguranca/auditoria-2026-10.md).
+
+### Adicionado
+
+- **Cofre com senha:** e-mails guardados, senhas das contas e chaves de CRM passam a ser cifrados
+  com AES-GCM 256 e uma chave derivada da senha (PBKDF2-SHA256, 600 mil iterações), que só fica na
+  memória enquanto o app está desbloqueado. Tela de desbloqueio, espera crescente após erros,
+  troca de senha e bloqueio automático por inatividade (5, 15, 30 ou 60 minutos).
+- **Central de segurança** (ícone de escudo na barra lateral): situação com alertas (cofre,
+  bloqueio automático, certificado ignorado, CRM sem https, código de acesso, leitura segura),
+  quanto está guardado, **apagar análises antigas** (90 dias) e **apagar tudo deste navegador**.
+- Documentação de segurança em `docs/seguranca/`: auditoria, modelo de ameaças (STRIDE), matriz de
+  controles ISO/IEC 27001:2022, 27701:2025, OWASP ASVS 5.0 e Top 10:2025 e LGPD, guia de LGPD com
+  modelo de RIPD, resposta a incidentes (prazos da ANPD) e desenvolvimento seguro. ADR-0010.
+- CI de segurança (`.github/workflows/security.yml`): `npm audit`, revisão de dependências, gitleaks,
+  CodeQL, Semgrep, testes de ataque e Trivy; SBOM CycloneDX; Dependabot para npm, Actions e Docker.
+- `npm run test:security` (85 testes de ataque) e `npm run audit:security`.
+
+### Segurança
+
+- **SSRF:** endereços IPv4 escritos dentro de IPv6 (`[::ffff:127.0.0.1]`), NAT64 e 6to4 passavam pelo
+  bloqueio de rede interna das integrações; agora a tabela completa de faixas especiais da IANA é
+  aplicada a e-mail e CRM.
+- **Leitor:** links dentro de SVG e MathML ficavam clicáveis; nenhum elemento mantém mais `href`, e
+  `use`, `animate`, `foreignObject` e `template` são removidos. Imagens liberadas só por https.
+- **Força bruta:** 10 códigos de acesso errados em 15 minutos bloqueiam o IP por 15 minutos
+  (`429` com `Retry-After`) e geram evento na trilha de segurança (`tipo: "seguranca"`).
+- **CSRF:** a API só aceita `application/json` e recusa pedidos de outro site (`Sec-Fetch-Site`,
+  `Origin`).
+- IP do cliente lido do último item de `X-Forwarded-For` (o do proxy confiável).
+- Dependências: nodemailer 10.1 (13 falhas públicas na 7.0) e fast-xml-parser 5.11; `npm audit`
+  sem nenhum aviso.
+- TLS 1.2 mínimo com IMAP, POP3 e SMTP; nodemailer sem acesso a arquivos e URLs locais; limite de
+  memória na resposta do POP3 e de partes no MIME; operações da API só por lista própria (sem
+  protótipo); Vista só aceita http no próprio domínio.
+- Cabeçalhos: COOP, CORP, `Origin-Agent-Cluster`, `Permissions-Policy` ampliada, CSP sem `http:`;
+  mapas de código (`.map`) não são publicados.
+- Exportação CSV protegida contra fórmulas também com `|`, tab e espaços iniciais; links do CRM só
+  http/https.
+- Docker com `npm ci --ignore-scripts`; Caddy só TLS 1.2/1.3 e sem `X-Powered-By`; compose com
+  `cap_drop: ALL` e `no-new-privileges`. Ações da CI fixadas por commit.
+
+### Mudado
+
+- README deixa de afirmar que a chave do navegador protege contra cópia do perfil (não protegia); o
+  texto explica o que o cofre protege.
+- Textos de exemplo genéricos ("Nome da empresa", "contato@suaempresa.com.br"), para qualquer segmento.
+- Removidas `@vercel/node` e `@types/nodemailer`; vitest 4.
+
+## [0.6.0] · 2026-10-17
+
+### Adicionado
+
+- **Integrações com CRM:** janela "Integrações com CRM" (ícone de tomada na barra lateral) com catálogo,
+  passo a passo, teste de conexão e chaves cifradas no navegador. Conectores: ImobiBrasil (imóveis pelo
+  XML e cadastro de lead), Kenlo Imob (XML), Vista (imóveis e clientes), Jetimob (imóveis), qualquer outro
+  CRM imobiliário pelo XML dos portais (VRSync/ZAP e Carga ZAP), HubSpot, Pipedrive, RD Station CRM e
+  Bitrix24 (clientes) e **API personalizada** para qualquer CRM com API JSON. Imobzi, Superlógica,
+  Agendor, Ploomes, Salesforce e Zoho aparecem como "em breve".
+- Cartão **No CRM** no e-mail: mostra o remetente encontrado (empresa, telefones, link para o cadastro),
+  atalho **Responder com imóvel** e **Cadastrar lead no ImobiBrasil** quando não encontra.
+- Painel **Buscar imóvel** (código, bairro, cidade, finalidade, dormitórios e preço) e botão **Inserir
+  imóvel** na janela de escrita: o imóvel entra como texto pronto para o cliente (título, preço,
+  características, local, código e link), antes do texto citado.
+- API `/api/crm/{test,contacts,properties,lead}` no servidor próprio, na Vercel e no `npm run dev`.
+- Guia `docs/integracoes-crm.md` (inclui como criar um conector), ADR-0009 e tabela `integracoes_crm`
+  no rascunho do banco (23 tabelas).
+
+### Segurança
+
+- Cliente HTTP das integrações só aceita https, bloqueia rede interna na conexão e a cada
+  redirecionamento, limita tempo e tamanho e nunca registra chaves. Nova variável opcional
+  `CRM_ALLOWED_HOSTS`.
+
+## [0.5.0] · 2026-10-17
+
+### Adicionado
+
+- **Temas e marca da empresa:** janela "Aparência" com galeria de temas (Padrão, Oceano, Floresta,
+  Terracota, Grafite, Alto contraste e Praia, da comunidade), editor com nome e logo da empresa (e logo
+  para o modo escuro), cores dos dois modos, cantos e fonte, prévia ao vivo e avisos de contraste.
+- Logo e nome da empresa no topo da barra lateral, na aba do navegador (título e ícone) e no celular.
+- Exportar e importar temas em arquivo `.inspetor-tema.json` (formato aberto versão 1, com esquema JSON).
+- Galeria da comunidade em `src/themes/community/`, com testes de formato, licença e contraste AA.
+- Guia `docs/temas.md` e ADR-0008. Tabela `temas` no rascunho do banco.
+
+### Segurança
+
+- Temas são só dados: sem CSS nem script; cores de alerta de golpe nunca mudam; logo limitada a imagens
+  de até 256 KB.
+
+## [0.4.0] · 2026-10-17
+
+### Adicionado
+
+- **Recebimento por POP3** (TLS na porta 995 ou STLS na 110), escolhido em "Como receber os e-mails" ao
+  conectar a conta. POP3 só tem a caixa de entrada: "lida" fica neste navegador, Spam e Lixeira não
+  existem no servidor e "excluir do servidor" pede confirmação. Exclusões só valem quando a sessão termina
+  bem (QUIT).
+- Cliente POP3 próprio, sem dependências, com testes contra um servidor POP3 de teste (TLS direto, STLS,
+  senha errada, servidor sem UIDL, escape de pontos, exclusão).
+- Guia `docs/banco-de-dados.md` e esquema inicial do PostgreSQL em `server/db/schema.sql` (21 tabelas,
+  testado no PostgreSQL 16), ainda não usado pelo app.
+- ADR-0007: e-mail marketing com custo por disparo.
+
+### Alterado
+
+- A sincronização usa a ordem da lista do servidor (e não o número do UID) para saber o que é novo,
+  necessário para o POP3; o comportamento no IMAP continua o mesmo.
+
+## [0.3.0] · 2026-10-16
+
+### Adicionado
+
+- **Servidor próprio**: `server/standalone.ts` serve o site, a API de e-mail e `/api/health`, sem
+  framework, com desligamento gracioso.
+- Imagem Docker multi-stage (usuário sem privilégios, só 3 dependências diretas de produção), `docker-compose.yml`
+  com Caddy e HTTPS automático, e serviços da R1 já previstos (comentados).
+- Limite de pedidos por minuto e por IP na API de e-mail (`RATE_LIMIT_PER_MINUTE`).
+- Guia `docs/servidor-proprio.md`, ADRs em `docs/adr/`, roadmap, guia de contribuição, código de
+  conduta e política de segurança.
+- Link "Código aberto (AGPL-3.0)" no app quando `SOURCE_URL` é definido.
+- CI: teste de fumaça do servidor próprio e build da imagem Docker.
+
+### Alterado
+
+- Em produção (`NODE_ENV=production`), o código de acesso passa a ser obrigatório também fora da
+  Vercel; o servidor não sobe sem ele, com código curto ou com `MAIL_ALLOW_PRIVATE_HOSTS=true`.
+- `npm run dev` usa o mesmo código HTTP do servidor próprio.
+- Dependências só do navegador passaram para `devDependencies` (imagem final com 15 MB de pacotes).
+- Licença definida: AGPL-3.0.
+
+## [0.2.0]
+
+### Adicionado
+
+- Contas IMAP/SMTP: sincronização incremental, ações no servidor, escrever, responder e encaminhar.
+- Funções da Vercel e testes de integração com servidores IMAP/SMTP locais.
+
+## [0.1.0]
+
+### Adicionado
+
+- Leitura de arquivos `.eml` e Maildir, detector de golpes com explicações, pastas salvas no navegador
+  e painel com gráficos.

@@ -1,0 +1,14 @@
+{
+  "$schema": "../schema-v1.json",
+  "format": 1,
+  "id": "padrao",
+  "name": "Padrão",
+  "author": "Inspetor de E-mails",
+  "version": "1.0.0",
+  "description": "As cores originais do Inspetor: neutras, em tons de zinco.",
+  "license": "CC0-1.0",
+  "colors": {
+    "light": {},
+    "dark": {}
+  }
+}

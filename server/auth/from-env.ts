@@ -1,0 +1,38 @@
+/**
+ * Liga o login da equipe a partir do ambiente: com `DATABASE_URL`, conecta ao PostgreSQL, aplica
+ * as migrações pendentes e cria o serviço de login. Sem `DATABASE_URL`, o app segue no modo
+ * "código de acesso" (como até a 0.12).
+ */
+import { randomBytes } from 'node:crypto';
+import { createDb, createPgDriver, type Db } from '../db/db.js';
+import { migrate } from '../db/migrate.js';
+import { parseMasterKey } from './crypto.js';
+import { createAuthService, type AuthService } from './service.js';
+
+export interface AuthSetup {
+  readonly auth: AuthService;
+  readonly db: Db;
+  readonly migrations: string[];
+  readonly ephemeralKey: boolean;
+}
+
+/** Problemas de configuração do login que impedem subir em produção. */
+export function authConfigProblems(env: NodeJS.ProcessEnv, production: boolean): string[] {
+  if (!env.DATABASE_URL?.trim()) return [];
+  const problems: string[] = [];
+  if (production && !parseMasterKey(env.APP_MASTER_KEY))
+    problems.push('APP_MASTER_KEY ausente ou inválida (gere com: openssl rand -base64 32).');
+  return problems;
+}
+
+export async function createAuthFromEnv(env: NodeJS.ProcessEnv = process.env): Promise<AuthSetup | null> {
+  const url = env.DATABASE_URL?.trim();
+  if (!url) return null;
+  let masterKey = parseMasterKey(env.APP_MASTER_KEY);
+  const ephemeralKey = !masterKey;
+  // Só em desenvolvimento (em produção o servidor nem sobe sem a chave).
+  masterKey ??= randomBytes(32);
+  const db = createDb(await createPgDriver(url));
+  const migrations = await migrate(db);
+  return { auth: createAuthService(db, { masterKey }), db, migrations, ephemeralKey };
+}

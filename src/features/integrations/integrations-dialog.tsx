@@ -1,0 +1,495 @@
+import { useMemo, useState } from 'react';
+import { toast } from 'sonner';
+import {
+  ArrowLeftIcon,
+  CheckCircle2Icon,
+  ExternalLinkIcon,
+  Loader2Icon,
+  PlugIcon,
+  PlusIcon,
+  SearchIcon,
+  Trash2Icon,
+  TriangleAlertIcon,
+} from 'lucide-react';
+import { Badge } from '@/components/ui/badge';
+import { Button } from '@/components/ui/button';
+import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from '@/components/ui/dialog';
+import { Input } from '@/components/ui/input';
+import { Label } from '@/components/ui/label';
+import { Textarea } from '@/components/ui/textarea';
+import { cn } from '@/lib/utils';
+import {
+  CAPABILITY_LABELS,
+  CATEGORY_LABELS,
+  CRM_PROVIDERS,
+  STATUS_LABELS,
+  findProvider,
+  isConnectable,
+  type CrmCategory,
+  type CrmField,
+  type CrmProviderInfo,
+} from '@/shared/crm-providers';
+import type { Integration } from '@/storage';
+import { useIntegrationsStore } from '@/state/integrations-store';
+
+const CATEGORY_ORDER: CrmCategory[] = ['imobiliario', 'geral', 'universal'];
+
+function StatusBadge({ provider }: { provider: CrmProviderInfo }) {
+  return (
+    <Badge
+      variant={provider.status === 'disponivel' ? 'secondary' : 'outline'}
+      className={cn(provider.status === 'planejado' && 'text-muted-foreground')}
+    >
+      {STATUS_LABELS[provider.status]}
+    </Badge>
+  );
+}
+
+function Capabilities({ provider }: { provider: CrmProviderInfo }) {
+  return (
+    <span className="text-muted-foreground text-xs">
+      {provider.capabilities.map((c) => CAPABILITY_LABELS[c]).join(' · ')}
+    </span>
+  );
+}
+
+/* ---------------- lista à esquerda ---------------- */
+
+function Sidebar({ query, setQuery }: { query: string; setQuery(q: string): void }) {
+  const { integrations, selection, select } = useIntegrationsStore();
+  const q = query.trim().toLowerCase();
+  const catalog = CRM_PROVIDERS.filter((p) => !q || `${p.name} ${p.summary}`.toLowerCase().includes(q));
+  return (
+    <div className="flex min-h-0 flex-col gap-3">
+      {integrations.length > 0 && (
+        <section aria-label="Integrações conectadas">
+          <h3 className="text-muted-foreground mb-1.5 text-xs font-medium tracking-wide uppercase">
+            Conectadas
+          </h3>
+          <ul className="space-y-1">
+            {integrations.map((i) => {
+              const p = findProvider(i.provider);
+              const active = selection?.kind === 'edit' && selection.id === i.id;
+              return (
+                <li key={i.id}>
+                  <button
+                    type="button"
+                    onClick={() => select({ kind: 'edit', id: i.id })}
+                    className={cn(
+                      'hover:bg-muted flex w-full items-center gap-2 rounded-md border px-3 py-2 text-left text-sm',
+                      active ? 'border-primary bg-muted' : 'border-transparent',
+                    )}
+                  >
+                    <CheckCircle2Icon
+                      className="size-4 shrink-0 text-emerald-600 dark:text-emerald-400"
+                      aria-hidden
+                    />
+                    <span className="min-w-0 flex-1">
+                      <span className="block truncate font-medium">{i.label}</span>
+                      {p && <Capabilities provider={p} />}
+                    </span>
+                  </button>
+                </li>
+              );
+            })}
+          </ul>
+        </section>
+      )}
+
+      <section aria-label="Adicionar integração" className="min-h-0">
+        <h3 className="text-muted-foreground mb-1.5 text-xs font-medium tracking-wide uppercase">
+          Adicionar
+        </h3>
+        <div className="relative mb-2">
+          <SearchIcon className="text-muted-foreground pointer-events-none absolute top-1/2 left-2.5 size-4 -translate-y-1/2" />
+          <Input
+            value={query}
+            onChange={(e) => setQuery(e.target.value)}
+            placeholder="Procurar CRM"
+            aria-label="Procurar CRM"
+            className="h-8 pl-8"
+          />
+        </div>
+        {CATEGORY_ORDER.map((cat) => {
+          const items = catalog.filter((p) => p.category === cat);
+          if (!items.length) return null;
+          return (
+            <div key={cat} className="mb-3">
+              <p className="text-muted-foreground/80 px-1 pb-1 text-[11px] font-medium">
+                {CATEGORY_LABELS[cat]}
+              </p>
+              <ul className="space-y-1">
+                {items.map((p) => {
+                  const active = selection?.kind === 'new' && selection.provider === p.id;
+                  return (
+                    <li key={p.id}>
+                      <button
+                        type="button"
+                        onClick={() => select({ kind: 'new', provider: p.id })}
+                        className={cn(
+                          'hover:bg-muted flex w-full items-center gap-2 rounded-md border px-3 py-2 text-left text-sm',
+                          active ? 'border-primary bg-muted' : 'border-transparent',
+                          !isConnectable(p) && 'opacity-70',
+                        )}
+                      >
+                        <span className="min-w-0 flex-1">
+                          <span className="block truncate font-medium">{p.name}</span>
+                          <Capabilities provider={p} />
+                        </span>
+                        <StatusBadge provider={p} />
+                      </button>
+                    </li>
+                  );
+                })}
+              </ul>
+            </div>
+          );
+        })}
+      </section>
+    </div>
+  );
+}
+
+/* ---------------- formulário ---------------- */
+
+function FieldInput({
+  field,
+  value,
+  saved,
+  onChange,
+}: {
+  field: CrmField;
+  value: string;
+  saved: boolean;
+  onChange(v: string): void;
+}) {
+  const id = `crm-field-${field.key}`;
+  const placeholder =
+    field.kind === 'secret' && saved ? '•••••••• salvo — deixe vazio para manter' : field.placeholder;
+  return (
+    <div className="space-y-1.5">
+      <Label htmlFor={id}>
+        {field.label}
+        {field.required && <span className="text-destructive"> *</span>}
+      </Label>
+      {field.kind === 'textarea' ? (
+        <Textarea
+          id={id}
+          value={value}
+          onChange={(e) => onChange(e.target.value)}
+          placeholder={placeholder}
+          className="font-mono text-xs"
+          rows={3}
+          spellCheck={false}
+        />
+      ) : (
+        <Input
+          id={id}
+          type={field.kind === 'secret' ? 'password' : field.kind === 'url' ? 'url' : 'text'}
+          value={value}
+          onChange={(e) => onChange(e.target.value)}
+          placeholder={placeholder}
+          autoComplete={field.kind === 'secret' ? 'new-password' : 'off'}
+          spellCheck={false}
+        />
+      )}
+      {field.help && <p className="text-muted-foreground text-xs">{field.help}</p>}
+    </div>
+  );
+}
+
+type TestState =
+  | { status: 'idle' }
+  | { status: 'testing' }
+  | { status: 'ok'; message: string }
+  | { status: 'error'; message: string };
+
+function ProviderForm({ provider, integration }: { provider: CrmProviderInfo; integration?: Integration }) {
+  const { save, remove, test, select } = useIntegrationsStore();
+  const [label, setLabel] = useState(integration?.label ?? provider.name);
+  const [values, setValues] = useState<Record<string, string>>(() => ({ ...(integration?.settings ?? {}) }));
+  const [testState, setTestState] = useState<TestState>({ status: 'idle' });
+  const [saving, setSaving] = useState(false);
+  const [confirmRemove, setConfirmRemove] = useState(false);
+
+  const basic = provider.fields.filter((f) => !f.advanced);
+  const advanced = provider.fields.filter((f) => f.advanced);
+  const advancedFilled = advanced.some((f) => values[f.key] || integration?.secretKeys.includes(f.key));
+
+  const input = () => {
+    const settings: Record<string, string> = {};
+    const secrets: Record<string, string> = {};
+    for (const f of provider.fields) {
+      const v = values[f.key] ?? '';
+      if (f.kind === 'secret') secrets[f.key] = v;
+      else settings[f.key] = v;
+    }
+    return { provider: provider.id, label, settings, secrets };
+  };
+
+  const missing = provider.fields.filter(
+    (f) =>
+      f.required &&
+      !(values[f.key]?.trim() || (f.kind === 'secret' && integration?.secretKeys.includes(f.key))),
+  );
+
+  const runTest = async () => {
+    setTestState({ status: 'testing' });
+    try {
+      const r = await test(input(), integration?.id);
+      setTestState({ status: 'ok', message: r.message });
+      return true;
+    } catch (e) {
+      setTestState({ status: 'error', message: e instanceof Error ? e.message : String(e) });
+      return false;
+    }
+  };
+
+  const onSave = async () => {
+    setSaving(true);
+    try {
+      const passed = testState.status === 'ok' || (await runTest());
+      if (!passed && !window.confirm('O teste falhou. Salvar mesmo assim?')) return;
+      const saved = await save(input(), integration?.id);
+      // Limpa os segredos digitados: a partir daqui ficam só cifrados no navegador.
+      setValues((v) =>
+        Object.fromEntries(
+          Object.entries(v).filter(([k]) => provider.fields.find((f) => f.key === k)?.kind !== 'secret'),
+        ),
+      );
+      toast.success(`${saved.label} conectado`, {
+        description: 'Abra um e-mail para ver o cliente e buscar imóveis.',
+      });
+    } finally {
+      setSaving(false);
+    }
+  };
+
+  const setValue = (key: string, v: string) => {
+    setValues((prev) => ({ ...prev, [key]: v }));
+    setTestState({ status: 'idle' });
+  };
+
+  return (
+    <form
+      className="space-y-4"
+      onSubmit={(e) => {
+        e.preventDefault();
+        void onSave();
+      }}
+    >
+      <div className="flex items-start gap-3">
+        <div className="min-w-0 flex-1">
+          <h3 className="flex flex-wrap items-center gap-2 text-lg font-semibold">
+            {provider.name} <StatusBadge provider={provider} />
+          </h3>
+          <p className="text-muted-foreground text-sm">{provider.summary}</p>
+        </div>
+        {provider.website && (
+          <Button asChild variant="ghost" size="sm">
+            <a href={provider.website} target="_blank" rel="noreferrer">
+              Site <ExternalLinkIcon />
+            </a>
+          </Button>
+        )}
+      </div>
+
+      {provider.status === 'beta' && (
+        <p className="bg-muted/60 rounded-md px-3 py-2 text-xs">
+          <strong>Beta:</strong> feito pela documentação pública do fornecedor e testado com um servidor
+          simulado. Use “Testar conexão” — se algo não bater com a sua conta, a mensagem diz o que o CRM
+          respondeu.
+        </p>
+      )}
+
+      {provider.howTo.length > 0 && (
+        <ol className="list-decimal space-y-1 pl-5 text-sm">
+          {provider.howTo.map((step) => (
+            <li key={step}>{step}</li>
+          ))}
+        </ol>
+      )}
+
+      {provider.note && (
+        <p className="risk-atencao flex gap-2 rounded-md border border-(--c)/40 bg-(--cs) px-3 py-2 text-xs">
+          <TriangleAlertIcon className="mt-0.5 size-3.5 shrink-0 text-(--ci)" aria-hidden />
+          {provider.note}
+        </p>
+      )}
+
+      {!isConnectable(provider) ? (
+        <p className="text-muted-foreground rounded-md border border-dashed p-4 text-sm">
+          Esta integração ainda não conecta. Ela está no plano do projeto — e, por ser código aberto, qualquer
+          pessoa pode contribuir com o conector (veja docs/integracoes-crm.md).
+        </p>
+      ) : (
+        <>
+          <div className="space-y-1.5">
+            <Label htmlFor="crm-label">Nome nesta tela</Label>
+            <Input id="crm-label" value={label} onChange={(e) => setLabel(e.target.value)} />
+          </div>
+          {basic.map((f) => (
+            <FieldInput
+              key={f.key}
+              field={f}
+              value={values[f.key] ?? ''}
+              saved={!!integration?.secretKeys.includes(f.key)}
+              onChange={(v) => setValue(f.key, v)}
+            />
+          ))}
+          {advanced.length > 0 && (
+            <details className="rounded-md border px-3 py-2" open={advancedFilled}>
+              <summary className="cursor-pointer text-sm font-medium">Opções avançadas</summary>
+              <div className="space-y-4 pt-3">
+                {advanced.map((f) => (
+                  <FieldInput
+                    key={f.key}
+                    field={f}
+                    value={values[f.key] ?? ''}
+                    saved={!!integration?.secretKeys.includes(f.key)}
+                    onChange={(v) => setValue(f.key, v)}
+                  />
+                ))}
+              </div>
+            </details>
+          )}
+
+          {testState.status === 'ok' && (
+            <p
+              role="status"
+              className="risk-ok flex items-center gap-2 rounded-md bg-(--cs) px-3 py-2 text-sm"
+            >
+              <CheckCircle2Icon className="size-4 text-(--ci)" /> {testState.message}
+            </p>
+          )}
+          {testState.status === 'error' && (
+            <p
+              role="alert"
+              className="risk-golpe flex items-start gap-2 rounded-md bg-(--cs) px-3 py-2 text-sm"
+            >
+              <TriangleAlertIcon className="mt-0.5 size-4 shrink-0 text-(--ci)" /> {testState.message}
+            </p>
+          )}
+
+          <div className="flex flex-wrap items-center gap-2 border-t pt-4">
+            {integration &&
+              (confirmRemove ? (
+                <>
+                  <span className="text-sm">Remover esta integração?</span>
+                  <Button
+                    type="button"
+                    variant="destructive"
+                    size="sm"
+                    onClick={() =>
+                      void remove(integration.id).then(() => toast.success(`${integration.label} removido`))
+                    }
+                  >
+                    Remover
+                  </Button>
+                  <Button type="button" variant="ghost" size="sm" onClick={() => setConfirmRemove(false)}>
+                    Cancelar
+                  </Button>
+                </>
+              ) : (
+                <Button type="button" variant="ghost" size="sm" onClick={() => setConfirmRemove(true)}>
+                  <Trash2Icon /> Remover
+                </Button>
+              ))}
+            <div className="ml-auto flex gap-2">
+              <Button
+                type="button"
+                variant="outline"
+                disabled={missing.length > 0 || testState.status === 'testing'}
+                onClick={() => void runTest()}
+              >
+                {testState.status === 'testing' && <Loader2Icon className="animate-spin" />} Testar conexão
+              </Button>
+              <Button type="submit" disabled={missing.length > 0 || saving}>
+                {saving && <Loader2Icon className="animate-spin" />} Salvar
+              </Button>
+            </div>
+          </div>
+          {missing.length > 0 && (
+            <p className="text-muted-foreground text-right text-xs">
+              Falta preencher: {missing.map((f) => f.label).join(', ')}.
+            </p>
+          )}
+          <p className="text-muted-foreground text-xs">
+            As chaves ficam cifradas só neste navegador e vão para o servidor do app apenas na hora da busca —
+            nada é gravado no servidor. Use chaves só de leitura sempre que o CRM permitir.
+          </p>
+        </>
+      )}
+      <Button type="button" variant="ghost" size="sm" className="md:hidden" onClick={() => select(null)}>
+        <ArrowLeftIcon /> Voltar à lista
+      </Button>
+    </form>
+  );
+}
+
+function EmptyState() {
+  const openNew = useIntegrationsStore((s) => s.select);
+  return (
+    <div className="flex h-full flex-col items-center justify-center gap-3 p-6 text-center">
+      <PlugIcon className="text-muted-foreground size-8" />
+      <div>
+        <p className="font-medium">Ligue o e-mail ao seu CRM</p>
+        <p className="text-muted-foreground mx-auto max-w-sm text-sm">
+          Veja quem é o cliente ao abrir um e-mail e responda com os dados do imóvel sem sair daqui — sem
+          abrir o CRM para procurar.
+        </p>
+      </div>
+      <Button variant="outline" onClick={() => openNew({ kind: 'new', provider: 'feed-xml' })}>
+        <PlusIcon /> Começar pelo XML de imóveis
+      </Button>
+    </div>
+  );
+}
+
+/** Janela “Integrações”: catálogo de CRMs, configuração e teste de cada conexão. */
+export function IntegrationsDialog() {
+  const { dialogOpen, closeDialog, selection, integrations } = useIntegrationsStore();
+  const [query, setQuery] = useState('');
+
+  const current = useMemo(() => {
+    if (!selection) return null;
+    if (selection.kind === 'edit') {
+      const integration = integrations.find((i) => i.id === selection.id);
+      const provider = integration && findProvider(integration.provider);
+      return integration && provider ? { provider, integration } : null;
+    }
+    const provider = findProvider(selection.provider);
+    return provider ? { provider, integration: undefined } : null;
+  }, [selection, integrations]);
+
+  return (
+    <Dialog open={dialogOpen} onOpenChange={(o) => !o && closeDialog()}>
+      <DialogContent className="flex max-h-[92vh] flex-col sm:max-w-5xl">
+        <DialogHeader>
+          <DialogTitle className="flex items-center gap-2">
+            <PlugIcon className="size-5" /> Integrações com CRM
+          </DialogTitle>
+          <DialogDescription>
+            Conecte o CRM da empresa para ver o cliente de cada e-mail e inserir imóveis na resposta.
+          </DialogDescription>
+        </DialogHeader>
+        <div className="grid min-h-0 flex-1 gap-4 md:grid-cols-[18rem_1fr]">
+          <div className={cn('min-h-0 overflow-y-auto pr-1', current && 'max-md:hidden')}>
+            <Sidebar query={query} setQuery={setQuery} />
+          </div>
+          <div className={cn('min-h-0 overflow-y-auto md:border-l md:pl-5', !current && 'max-md:hidden')}>
+            {current ? (
+              <ProviderForm
+                key={current.integration?.id ?? current.provider.id}
+                provider={current.provider}
+                integration={current.integration}
+              />
+            ) : (
+              <EmptyState />
+            )}
+          </div>
+        </div>
+      </DialogContent>
+    </Dialog>
+  );
+}

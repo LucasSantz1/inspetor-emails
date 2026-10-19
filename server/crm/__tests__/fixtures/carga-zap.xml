@@ -1,0 +1,22 @@
+<?xml version="1.0" encoding="ISO-8859-1"?>
+<Carga xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance">
+  <Imoveis>
+    <Imovel>
+      <CodigoImovel>3021</CodigoImovel>
+      <TipoImovel>Apartamento</TipoImovel>
+      <SubTipoImovel>Cobertura</SubTipoImovel>
+      <Cidade>Taubaté</Cidade>
+      <Bairro>Independência</Bairro>
+      <UF>SP</UF>
+      <PrecoVenda>720000</PrecoVenda>
+      <AreaUtil>140</AreaUtil>
+      <QtdDormitorios>3</QtdDormitorios>
+      <QtdVagas>2</QtdVagas>
+      <Observacao>Cobertura duplex com piscina.</Observacao>
+      <Fotos>
+        <Foto><URLArquivo>https://fotos.exemplo.com.br/3021-b.jpg</URLArquivo><Principal>0</Principal></Foto>
+        <Foto><URLArquivo>https://fotos.exemplo.com.br/3021-a.jpg</URLArquivo><Principal>1</Principal></Foto>
+      </Fotos>
+    </Imovel>
+  </Imoveis>
+</Carga>

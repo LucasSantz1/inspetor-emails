@@ -1,0 +1,397 @@
+import { toast } from 'sonner';
+import { create } from 'zustand';
+import type { IncomingProtocol, MailAction, ServerEndpoint } from '@/shared/mail-api';
+import { signatureLogo } from '@/services/mail/signature-logo';
+import { MAIL_LIMITS } from '@/shared/mail-limits';
+import { callMail, MailApiError } from '@/services/mail/api-client';
+import {
+  emptyDraft,
+  insertSignature,
+  locateSignature,
+  parseRecipients,
+  replaceSignature,
+  type ComposeDraft,
+} from '@/services/mail/compose';
+import { connectionFor, protocolOf } from '@/services/mail/connection';
+import { reconcileMailboxes, syncFolder, type SyncProgress } from '@/services/mail/sync';
+import {
+  accountRepository,
+  folderRepository,
+  type AccountRepository,
+  type AccountSignature,
+  type FolderRepository,
+  type MailAccount,
+  type MailAccountInput,
+} from '@/storage';
+import { useFoldersStore } from './folders-store';
+
+export interface FolderSyncState {
+  readonly status: 'syncing' | 'error' | 'idle';
+  readonly progress?: SyncProgress;
+  readonly error?: string;
+  /** Mensagens no servidor ainda não baixadas (mais antigas). */
+  readonly notDownloaded?: number;
+}
+
+export interface AccountFormValues {
+  readonly signature?: AccountSignature;
+  readonly label: string;
+  readonly displayName: string;
+  readonly email: string;
+  readonly password: string;
+  readonly protocol: IncomingProtocol;
+  readonly imap: ServerEndpoint;
+  readonly smtp: ServerEndpoint;
+  readonly allowInvalidCertificate: boolean;
+}
+
+interface AccountsState {
+  accounts: MailAccount[];
+  loaded: boolean;
+  sync: Record<string, FolderSyncState>;
+  /** Abre o pedido do código de acesso da equipe. */
+  accessCodeRequested: boolean;
+  composer: ComposeDraft | null;
+  sending: boolean;
+
+  loadAccounts(): Promise<void>;
+  /** Testa a conexão e salva. Lança `MailApiError` com mensagem amigável se falhar. */
+  saveAccount(values: AccountFormValues, id?: string): Promise<MailAccount>;
+  removeAccount(id: string): Promise<void>;
+  refreshMailboxes(accountId: string, options?: { silent?: boolean }): Promise<void>;
+  syncFolder(folderId: string, options?: { older?: boolean; silent?: boolean }): Promise<void>;
+  act(
+    folderId: string,
+    emailIds: readonly string[],
+    action: MailAction,
+    destination?: string,
+  ): Promise<boolean>;
+  openComposer(draft?: Partial<ComposeDraft>): void;
+  updateComposer(patch: Partial<ComposeDraft>): void;
+  closeComposer(): void;
+  send(): Promise<boolean>;
+  setAccessCodeRequested(open: boolean): void;
+}
+
+const ACTION_LABEL: Record<MailAction, string> = {
+  seen: 'Marcada como lida',
+  unseen: 'Marcada como não lida',
+  junk: 'Movida para Spam',
+  trash: 'Movida para a Lixeira',
+  move: 'Movida',
+  delete: 'Excluída',
+};
+
+export function createAccountsStore(accountsRepo: AccountRepository, foldersRepo: FolderRepository) {
+  return create<AccountsState>()((set, get) => {
+    const folders = () => useFoldersStore.getState();
+
+    /** Trata erros da API de forma consistente: pede o código de acesso se for o caso. */
+    const report = (e: unknown, title: string): string => {
+      const message = e instanceof Error ? e.message : String(e);
+      if (e instanceof MailApiError && e.code === 'ACCESS_DENIED') set({ accessCodeRequested: true });
+      toast.error(title, { description: message });
+      return message;
+    };
+
+    const accountOf = (folderId: string) => {
+      const folder = folders().folders.find((f) => f.id === folderId);
+      const account = folder?.source
+        ? get().accounts.find((a) => a.id === folder.source!.accountId)
+        : undefined;
+      return { folder, account };
+    };
+
+    const setSync = (folderId: string, state: FolderSyncState) =>
+      set((s) => ({ sync: { ...s.sync, [folderId]: state } }));
+
+    return {
+      accounts: [],
+      loaded: false,
+      sync: {},
+      accessCodeRequested: false,
+      composer: null,
+      sending: false,
+
+      async loadAccounts() {
+        set({ accounts: await accountsRepo.listAccounts(), loaded: true });
+      },
+
+      async saveAccount(values, id) {
+        const existing = id ? get().accounts.find((a) => a.id === id) : undefined;
+        const password = values.password || (existing ? await accountsRepo.readPassword(existing) : '');
+        const connection = {
+          email: values.email.trim(),
+          protocol: values.protocol,
+          imap: values.imap,
+          smtp: values.smtp,
+          password,
+          allowInvalidCertificate: values.allowInvalidCertificate,
+        };
+        let verified;
+        try {
+          verified = await callMail('verify', { account: connection });
+        } catch (e) {
+          if (e instanceof MailApiError && e.code === 'ACCESS_DENIED') set({ accessCodeRequested: true });
+          throw e;
+        }
+        const input: MailAccountInput = {
+          label: values.label.trim() || values.email.split('@')[0] || 'Conta',
+          displayName: values.displayName.trim(),
+          email: connection.email,
+          protocol: values.protocol,
+          imap: values.imap,
+          smtp: values.smtp,
+          allowInvalidCertificate: values.allowInvalidCertificate,
+          ...(values.signature?.text.trim()
+            ? {
+                signature: {
+                  text: values.signature.text.trim().slice(0, 1000),
+                  withLogo: values.signature.withLogo,
+                },
+              }
+            : {}),
+          ...(values.password ? { password: values.password } : {}),
+        };
+        const account = await accountsRepo.saveAccount(input, id);
+        set((s) => ({
+          accounts: id ? s.accounts.map((a) => (a.id === id ? account : a)) : [...s.accounts, account],
+        }));
+        const mirrored = await reconcileMailboxes(account.id, verified.mailboxes, foldersRepo);
+        await folders().loadFolders();
+        if (!id) {
+          const inbox = mirrored.find((f) => f.source?.specialUse === 'inbox') ?? mirrored[0];
+          if (inbox) {
+            await folders().openFolder(inbox.id);
+            void get().syncFolder(inbox.id);
+          }
+        }
+        return account;
+      },
+
+      async removeAccount(id) {
+        const active = folders().folders.find((f) => f.id === folders().activeFolderId);
+        await accountsRepo.deleteAccount(id);
+        set((s) => ({ accounts: s.accounts.filter((a) => a.id !== id) }));
+        if (active?.source?.accountId === id) await folders().openFolder(null);
+        await folders().loadFolders();
+      },
+
+      async refreshMailboxes(accountId, { silent = false } = {}) {
+        const account = get().accounts.find((a) => a.id === accountId);
+        if (!account) return;
+        try {
+          const { mailboxes } = await callMail('mailboxes', { account: await connectionFor(account) });
+          await reconcileMailboxes(accountId, mailboxes, foldersRepo);
+          await folders().loadFolders();
+          if (!silent) toast.success('Pastas atualizadas');
+        } catch (e) {
+          if (!silent) report(e, `Não foi possível atualizar as pastas de ${account.email}`);
+        }
+      },
+
+      async syncFolder(folderId, { older = false, silent = false } = {}) {
+        if (get().sync[folderId]?.status === 'syncing') return;
+        const { folder, account } = accountOf(folderId);
+        if (!folder || !account) return;
+        setSync(folderId, { status: 'syncing', notDownloaded: get().sync[folderId]?.notDownloaded });
+        try {
+          const result = await syncFolder(folder, await connectionFor(account), {
+            repo: foldersRepo,
+            older,
+            onProgress: (progress) => setSync(folderId, { status: 'syncing', progress }),
+          });
+          setSync(folderId, { status: 'idle', notDownloaded: result.notDownloaded });
+          if (folders().activeFolderId === folderId) await folders().refreshActive();
+          else await folders().loadFolders();
+          if (!silent && result.added) toast.success(`${result.added} mensagem(ns) nova(s)`);
+        } catch (e) {
+          const message = silent
+            ? e instanceof Error
+              ? e.message
+              : String(e)
+            : report(e, 'Falha ao sincronizar');
+          setSync(folderId, { status: 'error', error: message });
+        }
+      },
+
+      async act(folderId, emailIds, action, destination) {
+        const { folder, account } = accountOf(folderId);
+        if (!folder?.source || !account || !emailIds.length) return false;
+        const emails = folders().emails.filter((e) => emailIds.includes(e.id) && e.meta.remote);
+        const uids = emails.map((e) => e.meta.remote!.uid);
+        if (!uids.length) return false;
+
+        // Marcar lida/não lida: atualiza a tela na hora (otimista).
+        const optimistic = action === 'seen' || action === 'unseen';
+        if (optimistic) {
+          folders().patchEmails(emailIds, (e) => {
+            const flags = new Set(e.meta.remote!.flags);
+            if (action === 'seen') flags.add('\\Seen');
+            else flags.delete('\\Seen');
+            return { ...e, meta: { ...e.meta, remote: { ...e.meta.remote!, flags: [...flags] } } };
+          });
+        }
+        try {
+          const connection = await connectionFor(account);
+          let movedTo: string | null = null;
+          // POP3 não guarda "lida" no servidor: o estado fica só neste navegador.
+          const localOnly = optimistic && protocolOf(account) === 'pop3';
+          for (let i = 0; i < uids.length && !localOnly; i += 500) {
+            const result = await callMail('action', {
+              account: connection,
+              mailbox: folder.source.path,
+              uids: uids.slice(i, i + 500),
+              action,
+              destination,
+            });
+            movedTo = result.movedTo ?? movedTo;
+          }
+          if (optimistic) {
+            await foldersRepo.updateRemoteFlags(
+              folderId,
+              new Map(
+                emails.map((e) => {
+                  const flags = new Set(e.meta.remote!.flags);
+                  if (action === 'seen') flags.add('\\Seen');
+                  else flags.delete('\\Seen');
+                  return [e.meta.remote!.uid, [...flags]] as const;
+                }),
+              ),
+            );
+          } else {
+            await foldersRepo.deleteRemoteMessages(folderId, uids);
+            await folders().refreshActive();
+            toast.success(
+              `${uids.length > 1 ? `${uids.length} mensagens` : 'Mensagem'} — ${ACTION_LABEL[action].toLowerCase()}`,
+            );
+            // O servidor pode ter criado a pasta de destino (ex.: Spam): atualiza a lista e as contagens.
+            const findTarget = () =>
+              folders().folders.find((f) => f.source?.accountId === account.id && f.source.path === movedTo);
+            if (movedTo && !findTarget()) await get().refreshMailboxes(account.id, { silent: true });
+            const target = findTarget();
+            void get().syncFolder(folderId, { silent: true });
+            if (target) void get().syncFolder(target.id, { silent: true });
+          }
+          return true;
+        } catch (e) {
+          report(e, 'Não foi possível concluir a ação no servidor');
+          if (optimistic) await folders().refreshActive();
+          return false;
+        }
+      },
+
+      openComposer(draft = {}) {
+        const fallback = get().accounts[0]?.id ?? null;
+        const base = { ...emptyDraft(fallback), ...draft, accountId: draft.accountId ?? fallback };
+        // PRD-10: a assinatura da conta entra antes do texto citado (dá para editar ou apagar).
+        const signature = get()
+          .accounts.find((a) => a.id === base.accountId)
+          ?.signature?.text.trim();
+        set({
+          composer:
+            signature && draft.signature === undefined
+              ? { ...base, body: insertSignature(base.body, signature), signature }
+              : base,
+        });
+      },
+
+      updateComposer(patch) {
+        const current = get().composer;
+        if (!current) return;
+        if (patch.accountId && patch.accountId !== current.accountId && patch.body === undefined) {
+          // Mudou o "De": troca a assinatura de uma conta pela da outra.
+          const next =
+            get()
+              .accounts.find((a) => a.id === patch.accountId)
+              ?.signature?.text.trim() ?? '';
+          set({
+            composer: {
+              ...current,
+              ...patch,
+              body: replaceSignature(current.body, current.signature, next),
+              signature: next || undefined,
+            },
+          });
+          return;
+        }
+        set({ composer: { ...current, ...patch } });
+      },
+
+      closeComposer() {
+        set({ composer: null });
+      },
+
+      async send() {
+        const draft = get().composer;
+        const account = draft && get().accounts.find((a) => a.id === draft.accountId);
+        if (!draft || !account) return false;
+        const to = parseRecipients(draft.to);
+        const cc = parseRecipients(draft.cc);
+        const bcc = parseRecipients(draft.bcc);
+        const invalid = [...to.invalid, ...cc.invalid, ...bcc.invalid];
+        if (invalid.length) {
+          toast.error('Endereço inválido', { description: invalid.join(', ') });
+          return false;
+        }
+        if (!to.valid.length) {
+          toast.error('Informe pelo menos um destinatário');
+          return false;
+        }
+        const totalAttachments = draft.attachments.reduce((n, a) => n + a.size, 0);
+        if (totalAttachments > MAIL_LIMITS.maxAttachmentsTotalBytes) {
+          toast.error('Anexos grandes demais', { description: 'O limite é 3 MB no total.' });
+          return false;
+        }
+        set({ sending: true });
+        try {
+          const range = account.signature?.withLogo ? locateSignature(draft.body, draft.signature) : null;
+          const logo = range ? await signatureLogo() : null;
+          const result = await callMail('send', {
+            account: await connectionFor(account),
+            message: {
+              fromName: account.displayName || undefined,
+              to: to.valid,
+              cc: cc.valid,
+              bcc: bcc.valid,
+              subject: draft.subject,
+              text: draft.body,
+              inReplyTo: draft.inReplyTo,
+              references: draft.references ? [...draft.references] : undefined,
+              attachments: draft.attachments.map((a) => ({
+                filename: a.name,
+                contentType: a.type,
+                contentBase64: a.base64,
+              })),
+              signature: range && logo ? { ...range, logo } : undefined,
+            },
+          });
+          set({ composer: null });
+          toast.success('E-mail enviado', {
+            description: result.savedTo
+              ? 'Uma cópia foi salva em “Enviados”.'
+              : protocolOf(account) === 'pop3'
+                ? 'Contas POP3 não guardam cópia dos enviados no servidor.'
+                : 'Não foi possível salvar cópia em “Enviados”.',
+          });
+          const sent = folders().folders.find(
+            (f) => f.source?.accountId === account.id && f.source.specialUse === 'sent',
+          );
+          if (sent) void get().syncFolder(sent.id, { silent: true });
+          return true;
+        } catch (e) {
+          report(e, 'O e-mail não foi enviado');
+          return false;
+        } finally {
+          set({ sending: false });
+        }
+      },
+
+      setAccessCodeRequested(open) {
+        set({ accessCodeRequested: open });
+      },
+    };
+  });
+}
+
+export const useAccountsStore = createAccountsStore(accountRepository, folderRepository);

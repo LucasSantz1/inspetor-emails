@@ -1,0 +1,116 @@
+# Inspetor de E-mails no servidor próprio.
+#   1. cp .env.example .env   (preencha DOMAIN, APP_ACCESS_CODE e MAIL_ALLOWED_HOSTS)
+#   2. docker compose pull && docker compose up -d   (imagem publicada; INSPETOR_IMAGE no .env)
+#      ou docker compose up -d --build                (gera a imagem nesta máquina)
+#   3. Abra https://SEU_DOMINIO
+# Login individual da equipe (0.13+): defina POSTGRES_PASSWORD, DATABASE_URL e APP_MASTER_KEY no
+# .env e suba com o banco: docker compose --profile equipe up -d (docs/login-da-equipe.md).
+# Guia completo: docs/servidor-proprio.md
+
+name: inspetor-emails
+
+services:
+  app:
+    build:
+      context: .
+      args:
+        APP_VERSION: ${APP_VERSION:-0.13.0}
+        VITE_SOURCE_URL: ${SOURCE_URL:-}
+    # Imagem publicada pela CI (ex.: INSPETOR_IMAGE=ghcr.io/sua-org/inspetor-emails); sem a
+    # variável, o nome local abaixo é usado com --build.
+    image: ${INSPETOR_IMAGE:-inspetor-emails}:${APP_VERSION:-0.13.0}
+    restart: unless-stopped
+    env_file: .env
+    environment:
+      NODE_ENV: production
+      PORT: 3000
+      TRUST_PROXY: 'true'
+    # Só a própria máquina acessa a porta 3000; o público entra pelo Caddy (443).
+    ports:
+      - '127.0.0.1:3000:3000'
+    read_only: true
+    tmpfs:
+      - /tmp
+    cap_drop:
+      - ALL
+    security_opt:
+      - no-new-privileges:true
+    deploy:
+      resources:
+        limits:
+          memory: 1g
+    # O banco só existe com o perfil "equipe"; sem ele, o app segue no modo código de acesso.
+    depends_on:
+      db:
+        condition: service_healthy
+        required: false
+
+  # Login da equipe (PLT-05): PostgreSQL só na rede interna do Docker, sem porta publicada.
+  db:
+    image: postgres:16-alpine
+    profiles: ['equipe']
+    restart: unless-stopped
+    environment:
+      POSTGRES_DB: inspetor
+      POSTGRES_USER: inspetor
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-}
+    healthcheck:
+      test: ['CMD-SHELL', 'pg_isready -U inspetor -d inspetor']
+      interval: 10s
+      timeout: 5s
+      retries: 10
+    volumes:
+      - db_data:/var/lib/postgresql/data
+    security_opt:
+      - no-new-privileges:true
+    deploy:
+      resources:
+        limits:
+          memory: 512m
+
+  caddy:
+    image: caddy:2.10-alpine
+    restart: unless-stopped
+    # Só a permissão de abrir as portas 80/443; nada mais.
+    cap_drop:
+      - ALL
+    cap_add:
+      - NET_BIND_SERVICE
+    security_opt:
+      - no-new-privileges:true
+    depends_on:
+      app:
+        condition: service_healthy
+    environment:
+      DOMAIN: ${DOMAIN:-localhost}
+    ports:
+      - '80:80'
+      - '443:443'
+      - '443:443/udp'
+    volumes:
+      - ./deploy/Caddyfile:/etc/caddy/Caddyfile:ro
+      - caddy_data:/data
+      - caddy_config:/config
+
+  # --- Próximas releases (R1 · Piloto pago) ------------------------------------------
+  # Fila e worker de tempo real entram aqui, sem mudar a imagem do app (PLT-09, PLT-10).
+  #
+  # Guia: docs/banco-de-dados.md · esquema completo previsto: server/db/schema.sql
+  # redis:
+  #   image: redis:7-alpine
+  #   restart: unless-stopped
+  #   command: ['redis-server', '--appendonly', 'yes']
+  #   volumes:
+  #     - redis_data:/data
+  #
+  # worker:
+  #   image: inspetor-emails:${APP_VERSION:-0.13.0}
+  #   command: ['node', 'dist-server/server/worker.js']
+  #   env_file: .env
+  #   depends_on: [db, redis]
+
+volumes:
+  caddy_data:
+  caddy_config:
+  db_data:
+  # redis_data:

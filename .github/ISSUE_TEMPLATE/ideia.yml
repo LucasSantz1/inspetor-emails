@@ -1,0 +1,22 @@
+name: Ideia ou funcionalidade
+description: Proponha algo novo para o roadmap
+labels: [ideia]
+body:
+  - type: textarea
+    id: story
+    attributes:
+      label: História
+      description: Quem precisa, o que quer e por quê.
+      placeholder: Como corretor, quero …, para …
+    validations:
+      required: true
+  - type: textarea
+    id: criteria
+    attributes:
+      label: Como saber que ficou pronto
+      placeholder: "Dado …\nQuando …\nEntão …"
+  - type: textarea
+    id: context
+    attributes:
+      label: Contexto
+      description: Quantas pessoas ou empresas teriam esse problema? Há alternativa hoje?

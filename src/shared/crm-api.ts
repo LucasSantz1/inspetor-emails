@@ -1,0 +1,75 @@
+/**
+ * Contrato da API de integrações (/api/crm/*). Como em `mail-api.ts`, o navegador importa
+ * só os tipos (`import type`), para o zod não entrar no pacote do front-end.
+ */
+import { z } from 'zod';
+import type { CrmCapability, CrmContact, CrmProperty } from './crm-providers.js';
+
+const value = z.string().max(8000);
+
+export const crmConnectionSchema = z.object({
+  provider: z
+    .string()
+    .min(1)
+    .max(40)
+    .regex(/^[a-z0-9-]+$/),
+  /** Campos comuns (endereços, nomes). */
+  settings: z.record(value).default({}),
+  /** Chaves e tokens. Chegam a cada pedido e nunca são gravados no servidor. */
+  secrets: z.record(value).default({}),
+});
+
+export const propertyQuerySchema = z.object({
+  text: z.string().trim().max(200).default(''),
+  purpose: z.enum(['qualquer', 'venda', 'aluguel']).default('qualquer'),
+  minBedrooms: z.number().int().min(0).max(50).optional(),
+  maxPrice: z.number().positive().max(1e11).optional(),
+  limit: z.number().int().min(1).max(50).default(20),
+});
+
+export const crmRequestSchemas = {
+  test: z.object({ connection: crmConnectionSchema }),
+  contacts: z.object({ connection: crmConnectionSchema, query: z.string().trim().min(2).max(200) }),
+  properties: z.object({ connection: crmConnectionSchema, query: propertyQuerySchema }),
+  lead: z.object({
+    connection: crmConnectionSchema,
+    lead: z.object({
+      name: z.string().trim().min(1).max(70),
+      email: z.string().trim().min(3).max(320),
+      phone: z.string().trim().max(40).optional(),
+      message: z.string().trim().max(4000),
+      propertyCode: z.string().trim().max(60).optional(),
+    }),
+  }),
+} as const;
+
+export type CrmOperation = keyof typeof crmRequestSchemas;
+export type CrmRequest<Op extends CrmOperation> = z.input<(typeof crmRequestSchemas)[Op]>;
+export type CrmConnection = z.input<typeof crmConnectionSchema>;
+
+export interface CrmResponses {
+  test: {
+    capabilities: CrmCapability[];
+    /** Resumo legível, ex.: “312 imóveis no XML”. */
+    message: string;
+  };
+  contacts: { contacts: CrmContact[] };
+  properties: { properties: CrmProperty[]; total: number };
+  lead: { message: string };
+}
+
+export type CrmErrorCode =
+  | 'ACCESS_DENIED'
+  | 'BAD_REQUEST'
+  | 'HOST_NOT_ALLOWED'
+  | 'AUTH_FAILED'
+  | 'CONNECTION_FAILED'
+  | 'TIMEOUT'
+  | 'BAD_RESPONSE'
+  | 'NOT_SUPPORTED'
+  | 'RATE_LIMITED'
+  | 'PAYLOAD_TOO_LARGE'
+  | 'INTERNAL';
+
+export type CrmApiResult<T> =
+  { ok: true; data: T } | { ok: false; error: { code: CrmErrorCode; message: string; ref?: string } };

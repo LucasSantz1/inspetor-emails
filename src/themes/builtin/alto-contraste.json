@@ -1,0 +1,40 @@
+{
+  "$schema": "../schema-v1.json",
+  "format": 1,
+  "id": "alto-contraste",
+  "name": "Alto contraste",
+  "author": "Inspetor de E-mails",
+  "version": "1.0.0",
+  "description": "Máximo contraste e bordas fortes, para quem enxerga com dificuldade.",
+  "license": "CC0-1.0",
+  "colors": {
+    "light": {
+      "background": "#ffffff",
+      "foreground": "#000000",
+      "card": "#ffffff",
+      "primary": "#0000b8",
+      "primaryForeground": "#ffffff",
+      "sidebar": "#ffffff",
+      "sidebarForeground": "#000000",
+      "accent": "#fff36b",
+      "muted": "#ffffff",
+      "mutedForeground": "#1a1a1a",
+      "border": "#000000"
+    },
+    "dark": {
+      "background": "#000000",
+      "foreground": "#ffffff",
+      "card": "#000000",
+      "primary": "#ffd400",
+      "primaryForeground": "#000000",
+      "sidebar": "#000000",
+      "sidebarForeground": "#ffffff",
+      "accent": "#3d3a00",
+      "muted": "#000000",
+      "mutedForeground": "#e6e6e6",
+      "border": "#ffffff"
+    }
+  },
+  "radius": 0.25,
+  "font": "sistema"
+}

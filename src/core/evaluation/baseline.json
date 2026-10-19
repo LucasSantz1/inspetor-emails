@@ -1,0 +1,27 @@
+{
+  "total": 500,
+  "acuracia": 100,
+  "precisaoGolpe": 100,
+  "deteccaoGolpe": 100,
+  "golpeNivelMaximo": 92.22,
+  "alarmeFalso": 0,
+  "precisaoSpam": 100,
+  "deteccaoSpam": 100,
+  "matriz": {
+    "golpe": {
+      "golpe": 180,
+      "spam": 0,
+      "legitimo": 0
+    },
+    "spam": {
+      "golpe": 0,
+      "spam": 120,
+      "legitimo": 0
+    },
+    "legitimo": {
+      "golpe": 0,
+      "spam": 0,
+      "legitimo": 200
+    }
+  }
+}

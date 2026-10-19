@@ -1,0 +1,69 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<ListingDataFeed xmlns="http://www.vivareal.com/schemas/1.0/VRSync" xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance">
+  <Header>
+    <Provider>Imobiliária Exemplo</Provider>
+    <Email>contato@exemplo.com.br</Email>
+  </Header>
+  <Listings>
+    <Listing>
+      <ListingID>AP0123</ListingID>
+      <Title><![CDATA[Apartamento 2 dormitórios com sacada no Centro]]></Title>
+      <TransactionType>For Sale</TransactionType>
+      <DetailViewUrl>https://www.exemplo.com.br/imovel/AP0123</DetailViewUrl>
+      <Media>
+        <Item medium="image" caption="Sala">https://fotos.exemplo.com.br/ap0123-2.jpg</Item>
+        <Item medium="image" caption="Fachada" primary="true">https://fotos.exemplo.com.br/ap0123-1.jpg</Item>
+        <Item medium="video">https://www.youtube.com/watch?v=abc</Item>
+      </Media>
+      <Details>
+        <PropertyType>Residential / Apartment</PropertyType>
+        <Description><![CDATA[<p>Lindo apartamento&nbsp;reformado, <b>2 dormitórios</b>.</p>]]></Description>
+        <ListPrice currency="BRL">450000</ListPrice>
+        <LivingArea unit="square metres">68</LivingArea>
+        <Bedrooms>2</Bedrooms>
+        <Bathrooms>1</Bathrooms>
+        <Garage type="Parking Space">1</Garage>
+      </Details>
+      <Location displayAddress="Neighborhood">
+        <Country abbreviation="BR">Brasil</Country>
+        <State abbreviation="SP">São Paulo</State>
+        <City>Jacareí</City>
+        <Neighborhood>Centro</Neighborhood>
+        <Address>Rua Barão de Jacareí</Address>
+        <StreetNumber>100</StreetNumber>
+      </Location>
+    </Listing>
+    <Listing>
+      <ListingID>CA0456</ListingID>
+      <TransactionType>Sale/Rent</TransactionType>
+      <Details>
+        <PropertyType>Residential / Home</PropertyType>
+        <ListPrice currency="BRL">890000</ListPrice>
+        <RentalPrice currency="BRL" period="Monthly">4500</RentalPrice>
+        <LivingArea unit="square metres">180</LivingArea>
+        <Bedrooms>3</Bedrooms>
+        <Suites>1</Suites>
+      </Details>
+      <Location>
+        <State abbreviation="SP">São Paulo</State>
+        <City>São José dos Campos</City>
+        <Neighborhood>Jardim Aquarius</Neighborhood>
+      </Location>
+    </Listing>
+    <Listing>
+      <ListingID>KT0789</ListingID>
+      <Title>Kitnet mobiliada perto da faculdade</Title>
+      <TransactionType>For Rent</TransactionType>
+      <Details>
+        <PropertyType>Residential / Kitnet</PropertyType>
+        <ListPrice currency="BRL">0</ListPrice>
+        <RentalPrice currency="BRL" period="Monthly">1.200,00</RentalPrice>
+        <Bedrooms>1</Bedrooms>
+      </Details>
+      <Location>
+        <City>Jacareí</City>
+        <Neighborhood>Jardim Califórnia</Neighborhood>
+      </Location>
+    </Listing>
+  </Listings>
+</ListingDataFeed>

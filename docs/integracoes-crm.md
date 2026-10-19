@@ -1,0 +1,133 @@
+# Integrações com CRM
+
+Ligue o Inspetor ao CRM da empresa para, **dentro do e-mail**:
+
+- ver quem é o remetente no CRM (nome, empresa, telefones e link para abrir o cadastro);
+- buscar imóveis por código, bairro, cidade, finalidade, dormitórios e preço, e **responder com o imóvel**
+  num clique (título, preço, características, local, código e link vão para a mensagem);
+- inserir mais imóveis na janela de escrita ("Inserir imóvel");
+- cadastrar o remetente como **lead** no ImobiBrasil.
+
+A ideia é poupar a ida ao CRM para procurar o imóvel e copiar os dados — cerca de dois minutos por
+resposta, pela experiência da equipe.
+
+## Como conectar
+
+1. No rodapé da barra lateral, clique no ícone de tomada (**Integrações com CRM**).
+2. Escolha o CRM na lista, siga o passo a passo da tela e preencha os campos.
+3. Clique em **Testar conexão** e depois em **Salvar**.
+4. Abra um e-mail: o cartão **No CRM** aparece abaixo dos dados da mensagem.
+
+Pode conectar mais de um CRM ao mesmo tempo (por exemplo, o XML de imóveis do site e o HubSpot de
+clientes). A busca consulta todos e mostra de onde veio cada resultado.
+
+## CRMs disponíveis
+
+| CRM                                   | Clientes | Imóveis | Lead | Como conecta                                                          | Situação   |
+| ------------------------------------- | :------: | :-----: | :--: | --------------------------------------------------------------------- | ---------- |
+| **ImobiBrasil**                       |    —     |    ✓    |  ✓   | XML dos portais + API de Integração de Leads                          | Beta       |
+| **Kenlo Imob**                        |    —     |    ✓    |  —   | XML dos portais                                                       | Beta       |
+| **Vista CRM**                         |    ✓     |    ✓    |  —   | API REST (endereço + chave)                                           | Beta       |
+| **Jetimob**                           |    —     |    ✓    |  —   | Webservice de imóveis (chave)                                         | Beta       |
+| **Outro CRM imobiliário**             |    —     |    ✓    |  —   | XML dos portais (Imobzi, Superlógica, Arbo, Tecimob, Union, Imoview…) | Disponível |
+| **HubSpot**                           |    ✓     |    —    |  —   | Token de aplicativo privado                                           | Beta       |
+| **Pipedrive**                         |    ✓     |    —    |  —   | Token da API + subdomínio                                             | Beta       |
+| **RD Station CRM**                    |    ✓     |    —    |  —   | Token de instância                                                    | Beta       |
+| **Bitrix24**                          |    ✓     |    —    |  —   | Webhook de entrada                                                    | Beta       |
+| **API personalizada**                 |    ✓     |    ✓    |  —   | Qualquer API JSON: endereço com `{q}`, cabeçalho e mapa de campos     | Disponível |
+| Imobzi, Superlógica, Agendor, Ploomes |          |         |      | Conector dedicado planejado                                           | Em breve   |
+| Salesforce, Zoho CRM                  |          |         |      | Exigem login OAuth (chega com o login de equipe)                      | Em breve   |
+
+**Beta** quer dizer: feito pela documentação pública do fornecedor e testado com um servidor que imita a
+API, mas ainda sem teste com uma conta real. Se algo não bater, o botão "Testar conexão" mostra o que o
+CRM respondeu — mande essa mensagem numa issue para corrigirmos.
+
+### Por que o XML dos portais?
+
+Quase todo sistema imobiliário gera um XML com os imóveis ativos para publicar no ZAP, Viva Real e OLX.
+Esse link serve para o Inspetor também, **sem custo extra e sem API**. Aceitamos os dois formatos mais
+usados: **VRSync** (Viva Real/ZAP/Grupo OLX) e **Carga ZAP** (formato antigo). O XML traz só imóveis
+publicados e é atualizado pelo seu sistema (em geral a cada poucas horas); o Inspetor guarda a lista 15
+minutos em memória para as buscas seguintes serem instantâneas.
+
+### ImobiBrasil em detalhe
+
+- **Imóveis:** peça ao suporte o link do XML de portais e cole em "Link do XML de imóveis".
+- **Leads:** a "API de Integração de Leads" do ImobiBrasil é liberada pelo suporte para parceiros. Com o
+  token, o código de origem e o site cadastrado (opções avançadas), o cartão do e-mail mostra
+  **Cadastrar lead no ImobiBrasil** quando o remetente não é encontrado. Envia nome, e-mail, a mensagem
+  (assunto e começo do texto) e "E-mail" como captação.
+- **Clientes:** a API completa do ImobiBrasil (`seu-dominio/api/v1/doc/`) é um adicional pago e a
+  documentação só é aberta para clientes. Com ela em mãos, use **API personalizada** já hoje, ou envie a
+  documentação numa issue para criarmos o conector dedicado.
+- O ImobiBrasil bloqueia o token acima de **20 pedidos por minuto**. O Inspetor só consulta quando você
+  abre um e-mail (espera 400 ms e guarda o resultado por endereço durante a sessão).
+
+### Kenlo
+
+O Kenlo Imob oferece uma API aberta no plano K², com documentação entregue a clientes. Por enquanto o
+Inspetor usa o XML dos portais; o conector com clientes e agenda entra quando tivermos acesso à
+documentação (veja o roadmap).
+
+## API personalizada (qualquer CRM)
+
+Use quando o seu CRM tem uma API JSON de busca e ainda não tem conector dedicado.
+
+| Campo                         | Exemplo                                                            | Para que serve                                                                                                                                                 |
+| ----------------------------- | ------------------------------------------------------------------ | -------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Endereço de busca de clientes | `https://api.seucrm.com/clientes?busca={q}`                        | `{q}` é trocado pelo e-mail do remetente ou pelo texto digitado                                                                                                |
+| Endereço de busca de imóveis  | `https://api.seucrm.com/imoveis?q={q}`                             | Sem `{q}`, o Inspetor baixa a lista e filtra aqui                                                                                                              |
+| Cabeçalho de autenticação     | `Authorization` = `Bearer seu-token`                               | Também serve `X-Api-Key`, `token`…                                                                                                                             |
+| Caminho da lista              | `data.items`                                                       | Onde está a lista na resposta. Vazio = tenta `data`, `items`, `results`…                                                                                       |
+| Campos do cliente             | `{"name":"nome","email":"contato.email","phone":"celulares.0"}`    | De onde vem cada campo. Aceita alternativas: `"nome\|name"`                                                                                                    |
+| Campos do imóvel              | `{"code":"ref","salePrice":"valores.venda","photo":"fotos.0.url"}` | Campos: `id, code, title, type, salePrice, rentPrice, neighborhood, city, state, address, bedrooms, suites, bathrooms, parking, area, photo, url, description` |
+
+Preços aceitam `450000`, `450000.00`, `450.000,00` ou `R$ 450.000`.
+
+## Segurança e privacidade
+
+- **Chaves cifradas no navegador** (AES-GCM 256, mesma chave não exportável das senhas de e-mail). Vão ao
+  servidor do app só na hora da busca, por HTTPS, e **nunca são gravadas** nem aparecem em registros ou
+  mensagens de erro.
+- **Só leitura sempre que possível:** crie tokens com permissão apenas de leitura de contatos/imóveis
+  (HubSpot: `crm.objects.contacts.read`; Bitrix24: só "CRM").
+- **Proteção contra SSRF:** endereços informados pelo usuário (XML, API personalizada, Vista, Bitrix24)
+  só podem ser `https://` e nunca apontam para a rede interna — a checagem é feita na conexão e de novo a
+  cada redirecionamento. Limites de tempo (20 a 45 s) e de tamanho (5 MB por resposta; 40 MB para XML).
+- **`CRM_ALLOWED_HOSTS`** (opcional, recomendado para empresas): lista de endereços que as integrações
+  podem acessar, com curinga — por exemplo `*.vistahost.com.br,admin01.imobibrasil.net,cdn.seucrm.com`.
+  Os endereços fixos dos fornecedores (HubSpot, Pipedrive, RD Station, Jetimob, leads do ImobiBrasil)
+  ficam sempre liberados.
+- **Fotos dos imóveis** são carregadas direto do servidor de imagens do CRM, sem enviar de onde veio o
+  clique (`referrer`).
+- O texto inserido no e-mail traz só dados públicos do anúncio (nada de proprietário, chaves ou valores
+  internos).
+
+## Limitações de hoje
+
+- As integrações ficam salvas **no navegador de quem conectou**. Cada pessoa da equipe conecta a sua — ou
+  espera a R1, quando o administrador configura uma vez para todos (o servidor guarda as chaves no cofre).
+- Busca de clientes por e-mail exato (o remetente) e por nome; ainda não cria nem edita contatos, exceto o
+  lead do ImobiBrasil.
+- Não registra a conversa no histórico do cliente no CRM (planejado: "registrar e-mail no CRM").
+
+## Criar um conector (contribuição)
+
+Todo conector segue o mesmo formato. Para um CRM novo:
+
+1. **Catálogo** — descreva o CRM em `src/shared/crm-providers.ts`: id, nome, categoria, o que ele faz
+   (`contacts`, `properties`, `leads`), passo a passo e campos (`kind: 'secret'` para chaves).
+2. **Conector** — crie `server/crm/providers/<crm>.ts` implementando `CrmConnector`
+   (`server/crm/types.ts`): `test`, e o que o CRM oferecer entre `searchContacts`, `searchProperties` e
+   `sendLead`. Converta tudo para `CrmContact`/`CrmProperty` com os ajudantes de `server/crm/normalize.ts`
+   (`toNumber`, `pickFirst`, `fallbackTitle`, `filterProperties`…).
+3. **Rede** — use sempre `ctx.http` (nunca `fetch` direto): ele aplica a proteção de rede interna, o
+   limite de tamanho e de tempo. Endereço fixo do fornecedor vai em `server/crm/endpoints.ts` com
+   `fixedHost: true`. Erros viram `CrmError` em português e **nunca** incluem a chave ou a URL completa.
+4. **Registro** — adicione o conector em `CONNECTORS` (`server/crm/handlers.ts`).
+5. **Testes** — imite a API no `server/crm/__tests__/fake-crm-server.ts` com os formatos da
+   documentação oficial e escreva os casos em `connectors.test.ts` (conectar, chave errada, busca por
+   e-mail, busca de imóvel, resposta inesperada).
+6. Marque como `beta` até alguém confirmar com uma conta real; depois, `disponivel`.
+
+Veja também a [ADR-0009](adr/0009-integracoes-crm.md).

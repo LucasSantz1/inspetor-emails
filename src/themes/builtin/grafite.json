@@ -1,0 +1,32 @@
+{
+  "$schema": "../schema-v1.json",
+  "format": 1,
+  "id": "grafite",
+  "name": "Grafite",
+  "author": "Inspetor de E-mails",
+  "version": "1.0.0",
+  "description": "Barra lateral escura e azul de destaque, no estilo dos programas de e-mail de mesa.",
+  "license": "CC0-1.0",
+  "colors": {
+    "light": {
+      "primary": "#2f6fde",
+      "primaryForeground": "#ffffff",
+      "sidebar": "#1f2329",
+      "sidebarForeground": "#f1f3f5"
+    },
+    "dark": {
+      "background": "#121417",
+      "foreground": "#eceef1",
+      "card": "#181b1f",
+      "primary": "#6ea2ff",
+      "primaryForeground": "#0a1a33",
+      "sidebar": "#0c0e10",
+      "sidebarForeground": "#eceef1",
+      "accent": "#252a31",
+      "muted": "#20242a",
+      "mutedForeground": "#a3abb5",
+      "border": "#2a2f36"
+    }
+  },
+  "radius": 0.375
+}

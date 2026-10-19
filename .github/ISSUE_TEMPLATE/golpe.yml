@@ -1,0 +1,27 @@
+name: Golpe não detectado ou alarme falso
+description: Ajude a melhorar o detector
+labels: [detector]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        **Não anexe o e-mail original.** Descreva os sinais e troque nomes, CPFs, telefones e endereços
+        por dados de exemplo.
+  - type: dropdown
+    id: kind
+    attributes:
+      label: Tipo
+      options: [Golpe que passou como normal, E-mail legítimo marcado como golpe]
+    validations:
+      required: true
+  - type: textarea
+    id: signals
+    attributes:
+      label: Sinais do e-mail
+      description: Remetente (domínio), assunto, o que pedia, links (só o domínio), anexos (só o tipo).
+    validations:
+      required: true
+  - type: input
+    id: classification
+    attributes:
+      label: Classificação que o Inspetor deu

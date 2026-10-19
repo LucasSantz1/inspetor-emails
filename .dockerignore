@@ -1,0 +1,20 @@
+# O contexto do build leva só o necessário: nada de segredos, e-mails ou builds locais
+node_modules
+dist
+dist-server
+coverage
+.git
+.github
+.vercel
+.env
+.env.*
+!.env.example
+*.local
+*.eml
+fixtures-privados/
+docs
+*.md
+!README.md
+Dockerfile
+docker-compose*.yml
+deploy

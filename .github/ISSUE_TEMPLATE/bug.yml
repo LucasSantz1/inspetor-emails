@@ -1,0 +1,36 @@
+name: Problema
+description: Algo não funciona como deveria
+labels: [bug]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        **Falha de segurança?** Não use este formulário: siga o SECURITY.md.
+        Nunca cole e-mails reais, senhas ou dados de clientes.
+  - type: textarea
+    id: what
+    attributes:
+      label: O que aconteceu
+      description: E o que você esperava que acontecesse.
+    validations:
+      required: true
+  - type: textarea
+    id: steps
+    attributes:
+      label: Como reproduzir
+      placeholder: "1. Abra a caixa de entrada\n2. Clique em…"
+    validations:
+      required: true
+  - type: dropdown
+    id: where
+    attributes:
+      label: Onde roda
+      options: [Servidor próprio (Docker), Servidor próprio (sem Docker), Vercel, npm run dev]
+    validations:
+      required: true
+  - type: input
+    id: version
+    attributes:
+      label: Versão
+      description: Aparece em /api/health
+      placeholder: 0.3.0

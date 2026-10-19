@@ -1,0 +1,9 @@
+# Configuração do gitleaks (varredura de segredos no histórico do git).
+# Usa as regras padrão e libera só o certificado de teste autoassinado para localhost, criado
+# para os testes de TLS do POP3 (server/mail/__tests__/fixtures/README.md). Ele não protege nada.
+[extend]
+useDefault = true
+
+[allowlist]
+description = "Certificado de teste para localhost"
+paths = ['''server/mail/__tests__/fixtures/test-key\.pem''']
