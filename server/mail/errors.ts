@@ -3,6 +3,7 @@ import type { MailErrorCode } from '../../src/shared/mail-api.js';
 const STATUS: Record<MailErrorCode, number> = {
   ACCESS_DENIED: 401,
   LOGIN_REQUIRED: 401,
+  TROCAR_SENHA: 403,
   BAD_REQUEST: 400,
   HOST_NOT_ALLOWED: 403,
   AUTH_FAILED: 422,

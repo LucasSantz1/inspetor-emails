@@ -153,6 +153,10 @@ export function createRequestHandler(options: AppOptions = {}): Handler {
           res.setHeader('Set-Cookie', CLEAR_COOKIE);
           return json(res, 401, errorBody('LOGIN_REQUIRED', 'Sua sessão terminou. Entre de novo.'));
         }
+        if (user.trocarSenha) {
+          req.resume();
+          return json(res, 403, errorBody('TROCAR_SENHA', 'Crie a sua senha antes de continuar.'));
+        }
         config = { ...mail, accessCode: null, requireAccessCode: false };
       } else if (method === 'POST') {
         const decision = gate.check(ip, code);

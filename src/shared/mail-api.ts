@@ -173,6 +173,7 @@ export type MailErrorCode =
   | 'ACCESS_DENIED'
   /** Login da equipe ligado e a sessão terminou: o app volta para a tela de entrada. */
   | 'LOGIN_REQUIRED'
+  | 'TROCAR_SENHA'
   | 'BAD_REQUEST'
   | 'HOST_NOT_ALLOWED'
   | 'AUTH_FAILED'

@@ -89,15 +89,15 @@ export function securityChecks(input: CheckInput): SecurityCheck[] {
         ? {
             id: 'codigo',
             level: 'ok',
-            title: 'Login com segundo fator',
-            detail: 'Além da senha, o login pede o código do aplicativo autenticador.',
+            title: 'Verificação em duas etapas ligada',
+            detail: 'Além da senha, o login pede o código do celular.',
           }
         : {
             id: 'codigo',
-            level: 'alerta',
-            title: 'Login sem segundo fator',
+            level: 'info',
+            title: 'Dica: verificação em duas etapas',
             detail:
-              'Ative o segundo fator em "Minha conta": com ele, uma senha vazada não basta para entrar.',
+              'Opcional. Ligue em "Minha conta": com ela, uma senha descoberta por outra pessoa não basta para entrar.',
           },
     );
   } else

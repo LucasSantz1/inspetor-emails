@@ -59,7 +59,7 @@ const post = (path: string, body: unknown, headers: Record<string, string> = {})
 const SETUP = {
   empresa: 'Exemplo',
   nome: 'Paula',
-  email: 'paula@exemplo.com.br',
+  usuario: 'paula',
   senha: 'cavalo azul bateria grampo',
 };
 
@@ -103,14 +103,14 @@ it('login de outro site é recusado (CSRF) e corpo que não é JSON também', as
   await post('/api/auth/setup', { ...SETUP, codigo: mail.accessCode });
   const cross = await post(
     '/api/auth/login',
-    { email: SETUP.email, senha: SETUP.senha },
+    { usuario: SETUP.usuario, senha: SETUP.senha },
     { 'sec-fetch-site': 'cross-site' },
   );
   expect(cross.status).toBe(403);
   const form = await fetch(`${base}/api/auth/login`, {
     method: 'POST',
     headers: { 'content-type': 'text/plain' },
-    body: JSON.stringify({ email: SETUP.email, senha: SETUP.senha }),
+    body: JSON.stringify({ usuario: SETUP.usuario, senha: SETUP.senha }),
   });
   expect(form.status).toBe(415);
 });
@@ -128,5 +128,37 @@ it('sair apaga o cookie e encerra a sessão no servidor', async () => {
 
 it('rotas de administrador exigem sessão', async () => {
   expect((await post('/api/auth/equipe', {})).status).toBe(401);
-  expect((await post('/api/auth/convite-criar', { cargo: 'admin', dias: 7 })).status).toBe(401);
+  expect((await post('/api/auth/equipe-criar', { nome: 'X', usuario: 'xx1', cargo: 'admin' })).status).toBe(
+    401,
+  );
+});
+
+it('com senha temporária só dá para criar a própria senha: e-mail, CRM e equipe ficam fechados', async () => {
+  const setup = await post('/api/auth/setup', { ...SETUP, codigo: mail.accessCode });
+  const admin = setup.headers.get('set-cookie')!.split(';')[0]!;
+  const created = (await (
+    await post(
+      '/api/auth/equipe-criar',
+      { nome: 'Rui', usuario: 'rui', cargo: 'corretor' },
+      { cookie: admin },
+    )
+  ).json()) as { data: { senhaTemporaria: string } };
+  const temp = created.data.senhaTemporaria;
+
+  const login = await post('/api/auth/login', { usuario: 'rui', senha: temp });
+  const rui = login.headers.get('set-cookie')!.split(';')[0]!;
+  const status = (await (await fetch(`${base}/api/auth/status`, { headers: { cookie: rui } })).json()) as {
+    data: { user: { trocarSenha: boolean } };
+  };
+  expect(status.data.user.trocarSenha).toBe(true);
+  const mailRes = await post('/api/mail/verify', {}, { cookie: rui });
+  expect(mailRes.status).toBe(403);
+  expect(((await mailRes.json()) as { error: { code: string } }).error.code).toBe('TROCAR_SENHA');
+  expect((await post('/api/crm/test', {}, { cookie: rui })).status).toBe(403);
+  expect((await post('/api/auth/2fa-iniciar', {}, { cookie: rui })).status).toBe(403);
+
+  expect(
+    (await post('/api/auth/senha-inicial', { nova: 'janela verde café 42' }, { cookie: rui })).status,
+  ).toBe(200);
+  expect((await post('/api/mail/verify', {}, { cookie: rui })).status).toBe(400); // liberado
 });

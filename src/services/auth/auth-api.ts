@@ -9,10 +9,13 @@ export type Cargo = 'admin' | 'gestor' | 'corretor' | 'auditor';
 export interface AuthUser {
   readonly id: string;
   readonly nome: string;
-  readonly email: string;
+  readonly usuario: string;
+  readonly email: string | null;
   readonly cargo: Cargo;
   readonly empresa: string;
   readonly segundoFator: boolean;
+  /** Entrou com a senha temporária: precisa criar a própria antes de usar o app. */
+  readonly trocarSenha: boolean;
 }
 
 export type AuthStatus =
@@ -22,20 +25,19 @@ export type AuthStatus =
 export interface TeamMember {
   readonly id: string;
   readonly nome: string;
-  readonly email: string;
+  readonly usuario: string;
+  readonly email: string | null;
   readonly cargo: Cargo;
   readonly ativo: boolean;
   readonly segundoFator: boolean;
+  readonly aguardandoPrimeiroAcesso: boolean;
   readonly ultimoAcesso: number | null;
 }
 
-export interface InviteSummary {
-  readonly id: string;
-  readonly email: string | null;
-  readonly cargo: Cargo;
-  readonly criadoEm: number;
-  readonly expiraEm: number;
-  readonly situacao: 'pendente' | 'usado' | 'expirado' | 'revogado';
+/** Usuário e senha temporária para passar à pessoa (aparecem uma vez só). */
+export interface TemporaryAccess {
+  readonly usuario: string;
+  readonly senhaTemporaria: string;
 }
 
 export class AuthApiError extends MailApiError {}
@@ -76,32 +78,34 @@ export const authApi = {
       return { mode: 'codigo' };
     }
   },
-  setup: (input: { empresa: string; nome: string; email: string; senha: string; codigo: string }) =>
+  setup: (input: { empresa: string; nome: string; usuario: string; senha: string; codigo: string }) =>
     call<{ entrou: true }>('setup', input),
-  login: (input: { email: string; senha: string; codigo?: string }) => call<{ entrou: true }>('login', input),
+  login: (input: { usuario: string; senha: string; codigo?: string }) =>
+    call<{ entrou: true }>('login', input),
   logout: () => call<{ saiu: true }>('logout', {}),
+  firstPassword: (nova: string) => call('senha-inicial', { nova }),
   changePassword: (atual: string, nova: string) => call('senha', { atual, nova }),
   totpStart: () => call<{ secret: string; uri: string }>('2fa-iniciar', {}),
   totpConfirm: (codigo: string) => call<{ recoveryCodes: string[] }>('2fa-confirmar', { codigo }),
   totpDisable: (senha: string) => call('2fa-desativar', { senha }),
   team: () => call<TeamMember[]>('equipe', {}),
+  addPerson: (input: { nome: string; usuario: string; cargo: Cargo; email?: string }) =>
+    call<TemporaryAccess & { id: string }>('equipe-criar', input),
+  resetPassword: (id: string) => call<TemporaryAccess>('equipe-senha', { id }),
+  resetTwoFactor: (id: string) => call('equipe-2fa', { id }),
   setActive: (id: string, ativo: boolean) => call('equipe-ativo', { id, ativo }),
-  invites: () => call<InviteSummary[]>('convites', {}),
-  createInvite: (input: { email?: string; cargo: Cargo; dias: number }) =>
-    call<{ id: string; token: string; expiraEm: number }>('convite-criar', input),
-  revokeInvite: (id: string) => call('convite-revogar', { id }),
-  inviteInfo: (token: string) =>
-    call<{ email: string | null; cargo: Cargo; empresa: string; expiraEm: number }>('convite-info', {
-      token,
-    }),
-  acceptInvite: (input: { token: string; nome: string; email: string; senha: string }) =>
-    call<{ entrou: true }>('convite-aceitar', input),
 };
 
-/** Link de convite: o token vai depois do `#`, que o navegador não envia ao servidor nem aos registros. */
-export const inviteLink = (token: string, origin = location.origin) => `${origin}/#convite=${token}`;
-
-export function inviteTokenFromHash(hash = location.hash): string | null {
-  const m = /^#convite=([\w-]{20,200})$/.exec(hash);
-  return m ? m[1]! : null;
+/** Sugestão de usuário a partir do nome: "Ana Souza" → "ana.souza". */
+export function suggestUsername(nome: string): string {
+  const parts = nome
+    .normalize('NFD')
+    .replace(/[\u0300-\u036f]/g, '')
+    .toLowerCase()
+    .replace(/[^a-z0-9\s]/g, ' ')
+    .split(/\s+/)
+    .filter(Boolean);
+  if (!parts.length) return '';
+  const name = parts.length > 1 ? `${parts[0]}.${parts[parts.length - 1]}` : parts[0]!;
+  return name.slice(0, 40);
 }

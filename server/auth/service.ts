@@ -1,11 +1,13 @@
 /**
- * Login da equipe (PLT-05) e convites (PLT-06), sobre o PostgreSQL.
+ * Login da equipe (PLT-05) sobre o PostgreSQL, simples como um webmail: usuário e senha.
  *
+ * - O administrador cadastra cada pessoa (PLT-06) e passa uma senha temporária; no primeiro
+ *   acesso a pessoa cria a dela, e só então o app libera o resto.
  * - Senha forte (regras em `src/shared/password-policy.ts`), guardada com scrypt.
  * - Segundo fator opcional por aplicativo (TOTP) com códigos de recuperação de uso único.
  * - Sessão: token aleatório no cookie (HttpOnly), só o resumo no banco; expira por inatividade e
  *   por tempo máximo; desativar a pessoa ou trocar a senha encerra as sessões na hora.
- * - Bloqueio: 5 senhas erradas para o mesmo e-mail em 15 minutos bloqueiam aquele e-mail por 15
+ * - Bloqueio: 5 senhas erradas para o mesmo usuário em 15 minutos bloqueiam aquele usuário por 15
  *   minutos; 20 tentativas erradas do mesmo IP também bloqueiam o IP.
  * - Toda ação importante vai para a trilha de auditoria (só inclusão).
  */
@@ -16,6 +18,7 @@ import {
   DUMMY_HASH_PROMISE,
   hashPassword,
   needsRehash,
+  newTemporaryPassword,
   newToken,
   openWithKey,
   sealWithKey,
@@ -29,7 +32,8 @@ const HOUR = 60 * MIN;
 const DAY = 24 * HOUR;
 
 export type Cargo = 'admin' | 'gestor' | 'corretor' | 'auditor';
-export const INVITE_ROLES: readonly Cargo[] = ['admin', 'corretor'];
+/** Cargos que o administrador escolhe ao cadastrar alguém. */
+export const TEAM_ROLES: readonly Cargo[] = ['admin', 'corretor'];
 
 export interface AuthConfig {
   readonly masterKey: Buffer;
@@ -47,9 +51,12 @@ export interface SessionUser {
   readonly empresaId: string;
   readonly empresaNome: string;
   readonly nome: string;
-  readonly email: string;
+  readonly usuario: string;
+  readonly email: string | null;
   readonly cargo: Cargo;
   readonly segundoFator: boolean;
+  /** Entrou com senha temporária: só pode criar a própria senha (ou sair). */
+  readonly trocarSenha: boolean;
   readonly sessionId: string;
 }
 
@@ -61,8 +68,7 @@ export class AuthError extends Error {
       | 'BLOQUEADO'
       | 'SENHA_FRACA'
       | 'JA_CONFIGURADO'
-      | 'CONVITE_INVALIDO'
-      | 'EMAIL_EM_USO'
+      | 'EM_USO'
       | 'PROIBIDO'
       | 'NAO_ENCONTRADO'
       | 'INVALIDO',
@@ -79,31 +85,39 @@ interface UserRow {
   empresa_id: string;
   empresa_nome: string;
   nome: string;
-  email: string;
+  usuario: string;
+  email: string | null;
   senha_hash: string;
   totp_cifrado: Buffer | null;
   totp_ultimo_passo: string | number;
   codigos_recuperacao: string[];
   cargo: Cargo;
   ativo: boolean;
+  trocar_senha: boolean;
 }
 
-const USER_COLUMNS = `u.id, u.empresa_id, e.nome AS empresa_nome, u.nome, u.email::text AS email, u.senha_hash,
-  u.totp_cifrado, u.totp_ultimo_passo, u.codigos_recuperacao, u.cargo, u.ativo`;
+const USER_COLUMNS = `u.id, u.empresa_id, e.nome AS empresa_nome, u.nome, u.usuario::text AS usuario,
+  u.email::text AS email, u.senha_hash, u.totp_cifrado, u.totp_ultimo_passo, u.codigos_recuperacao,
+  u.cargo, u.ativo, u.trocar_senha`;
 
 const toSessionUser = (u: UserRow, sessionId: string): SessionUser => ({
   id: u.id,
   empresaId: u.empresa_id,
   empresaNome: u.empresa_nome,
   nome: u.nome,
+  usuario: u.usuario,
   email: u.email,
   cargo: u.cargo,
   segundoFator: !!u.totp_cifrado,
+  trocarSenha: u.trocar_senha,
   sessionId,
 });
 
 const normalizeEmail = (email: string) => email.trim().toLowerCase();
+const normalizeUser = (usuario: string) => usuario.normalize('NFKC').trim().toLowerCase();
 const EMAIL = /^[^\s@]{1,64}@[^\s@]{1,190}\.[^\s@]{2,}$/;
+/** Usuário novo: curto e sem espaço, fácil de digitar (ex.: "lucas", "ana.souza"). */
+export const NEW_USER = /^[a-z0-9][a-z0-9._-]{2,39}$/;
 const sha = (s: string) => createHash('sha256').update(s).digest('hex');
 const ts = (ms: number) => new Date(ms).toISOString();
 
@@ -138,7 +152,7 @@ export function createAuthService(db: Db, config: AuthConfig) {
   const now = config.now ?? Date.now;
   const idleMs = config.idleMs ?? 8 * HOUR;
   const maxMs = config.maxMs ?? 7 * DAY;
-  const byEmail = new Throttle(5, 15 * MIN, 15 * MIN);
+  const byUser = new Throttle(5, 15 * MIN, 15 * MIN);
   const byIp = new Throttle(20, 15 * MIN, 15 * MIN);
   const hash = (password: string) => hashPassword(password, config.passwordParams);
   const totpContext = (userId: string) => `totp:${userId}`;
@@ -177,19 +191,39 @@ export function createAuthService(db: Db, config: AuthConfig) {
     return { token, sessionId: rows[0]!.id };
   }
 
-  async function findUserByEmail(email: string): Promise<UserRow | undefined> {
+  /** Pelo usuário; quem já tinha conta antes também entra pelo e-mail. */
+  async function findUser(login: string): Promise<UserRow | undefined> {
     const { rows } = await db.asOwner.query<UserRow>(
-      `SELECT ${USER_COLUMNS} FROM usuarios u JOIN empresas e ON e.id = u.empresa_id WHERE u.email = $1`,
-      [normalizeEmail(email)],
+      `SELECT ${USER_COLUMNS} FROM usuarios u JOIN empresas e ON e.id = u.empresa_id
+        WHERE u.usuario = $1 OR u.email = $1
+        ORDER BY (u.usuario = $1) DESC LIMIT 1`,
+      [normalizeUser(login)],
     );
     return rows[0];
+  }
+
+  async function findUserById(id: string): Promise<UserRow | undefined> {
+    const { rows } = await db.asOwner.query<UserRow>(
+      `SELECT ${USER_COLUMNS} FROM usuarios u JOIN empresas e ON e.id = u.empresa_id WHERE u.id = $1`,
+      [id],
+    );
+    return rows[0];
+  }
+
+  /** O índice único vale para a instalação toda; a RLS esconde as outras empresas. */
+  async function userTakenElsewhere(usuario: string, email: string | null) {
+    const { rows } = await db.asOwner.query(
+      'SELECT 1 FROM usuarios WHERE usuario = $1 OR ($2::citext IS NOT NULL AND (email = $2::citext OR usuario = $2::citext))',
+      [usuario, email],
+    );
+    return rows.length > 0;
   }
 
   function requireAdmin(user: SessionUser) {
     if (user.cargo !== 'admin') throw new AuthError('PROIBIDO', 'Só administradores podem fazer isso.');
   }
 
-  function checkNewPassword(password: string, context: { email?: string; name?: string }) {
+  function checkNewPassword(password: string, context: { email?: string; name?: string; user?: string }) {
     const problem = passwordProblem(password, context);
     if (problem) throw new AuthError('SENHA_FRACA', problem);
   }
@@ -210,10 +244,14 @@ export function createAuthService(db: Db, config: AuthConfig) {
     },
 
     /** Primeiro acesso: cria a empresa e o primeiro administrador. */
-    async setup(input: { empresa: string; nome: string; email: string; senha: string }, ip: string) {
-      const email = normalizeEmail(input.email);
-      if (!EMAIL.test(email)) throw new AuthError('INVALIDO', 'E-mail inválido.');
-      checkNewPassword(input.senha, { email, name: input.nome });
+    async setup(input: { empresa: string; nome: string; usuario: string; senha: string }, ip: string) {
+      const usuario = normalizeUser(input.usuario);
+      if (!NEW_USER.test(usuario))
+        throw new AuthError(
+          'INVALIDO',
+          'Usuário: de 3 a 40 letras minúsculas, números, ponto, hífen ou sublinhado, sem espaço.',
+        );
+      checkNewPassword(input.senha, { user: usuario, name: input.nome });
       const senhaHash = await hash(input.senha);
       return db.ownerTx(async (q) => {
         await q.query('LOCK TABLE usuarios IN EXCLUSIVE MODE');
@@ -226,8 +264,8 @@ export function createAuthService(db: Db, config: AuthConfig) {
         );
         const empresaId = emp[0]!.id;
         const { rows: us } = await q.query<{ id: string }>(
-          `INSERT INTO usuarios (empresa_id, nome, email, senha_hash, cargo) VALUES ($1, $2, $3, $4, 'admin') RETURNING id`,
-          [empresaId, input.nome.trim().slice(0, 120), email, senhaHash],
+          `INSERT INTO usuarios (empresa_id, nome, usuario, senha_hash, cargo) VALUES ($1, $2, $3, $4, 'admin') RETURNING id`,
+          [empresaId, input.nome.trim().slice(0, 120), usuario, senhaHash],
         );
         const u = { id: us[0]!.id, empresa_id: empresaId };
         await audit(q, empresaId, u.id, 'instalacao.configurada', { ip });
@@ -236,31 +274,31 @@ export function createAuthService(db: Db, config: AuthConfig) {
       });
     },
 
-    async login(input: { email: string; senha: string; codigo?: string }, ip: string) {
+    async login(input: { usuario: string; senha: string; codigo?: string }, ip: string) {
       const t = now();
-      const email = normalizeEmail(input.email);
-      const wait = Math.max(byIp.blocked(ip, t), byEmail.blocked(email, t));
+      const login = normalizeUser(input.usuario);
+      const wait = Math.max(byIp.blocked(ip, t), byUser.blocked(login, t));
       if (wait) throw new AuthError('BLOQUEADO', 'Muitas tentativas erradas. Aguarde alguns minutos.', wait);
 
-      const user = await findUserByEmail(email);
+      const user = await findUser(login);
       const ok = user
         ? await verifyPassword(input.senha, user.senha_hash)
         : (await verifyPassword(input.senha, await DUMMY_HASH_PROMISE), false);
       if (!user || !ok || !user.ativo) {
         byIp.fail(ip, t);
-        byEmail.fail(email, t);
+        byUser.fail(login, t);
         if (user)
           await db.forCompany(user.empresa_id, (q) =>
             audit(q, user.empresa_id, user.id, 'login.falhou', { ip }),
           );
-        throw new AuthError('CREDENCIAIS', 'E-mail ou senha incorretos.');
+        throw new AuthError('CREDENCIAIS', 'Usuário ou senha incorretos.');
       }
 
       let usedStep: number | null = null;
       let usedRecovery: string | null = null;
       if (user.totp_cifrado) {
         const code = (input.codigo ?? '').trim();
-        if (!code) throw new AuthError('SEGUNDO_FATOR', 'Digite o código do aplicativo autenticador.');
+        if (!code) throw new AuthError('SEGUNDO_FATOR', 'Digite o código de verificação do celular.');
         const secret = openWithKey(config.masterKey, user.totp_cifrado, totpContext(user.id));
         usedStep = verifyTotp(secret, code, t, Number(user.totp_ultimo_passo));
         if (usedStep === null) {
@@ -269,7 +307,7 @@ export function createAuthService(db: Db, config: AuthConfig) {
         }
         if (usedStep === null && !usedRecovery) {
           byIp.fail(ip, t);
-          byEmail.fail(email, t);
+          byUser.fail(login, t);
           await db.forCompany(user.empresa_id, (q) =>
             audit(q, user.empresa_id, user.id, 'login.segundo_fator_falhou', { ip }),
           );
@@ -277,7 +315,7 @@ export function createAuthService(db: Db, config: AuthConfig) {
         }
       }
 
-      byEmail.clear(email);
+      byUser.clear(login);
       const rehash = needsRehash(user.senha_hash) ? await hash(input.senha) : null;
       return db.forCompany(user.empresa_id, async (q) => {
         if (usedStep !== null)
@@ -292,7 +330,7 @@ export function createAuthService(db: Db, config: AuthConfig) {
         await audit(q, user.empresa_id, user.id, usedRecovery ? 'login.codigo_recuperacao' : 'login.ok', {
           ip,
         });
-        return { token: session.token };
+        return { token: session.token, trocarSenha: user.trocar_senha };
       });
     },
 
@@ -329,20 +367,41 @@ export function createAuthService(db: Db, config: AuthConfig) {
     },
 
     async changePassword(user: SessionUser, atual: string, nova: string, ip: string) {
-      const row = await findUserByEmail(user.email);
+      const row = await findUserById(user.id);
       if (!row || !(await verifyPassword(atual, row.senha_hash)))
         throw new AuthError('CREDENCIAIS', 'A senha atual não confere.');
-      checkNewPassword(nova, { email: user.email, name: user.nome });
+      if (atual === nova) throw new AuthError('SENHA_FRACA', 'A nova senha precisa ser diferente da atual.');
+      checkNewPassword(nova, { email: user.email ?? undefined, user: user.usuario, name: user.nome });
       const senhaHash = await hash(nova);
       await db.forCompany(user.empresaId, async (q) => {
-        await q.query('UPDATE usuarios SET senha_hash = $2, senha_trocada_em = $3 WHERE id = $1', [
-          user.id,
-          senhaHash,
-          ts(now()),
-        ]);
+        await q.query(
+          'UPDATE usuarios SET senha_hash = $2, senha_trocada_em = $3, trocar_senha = false WHERE id = $1',
+          [user.id, senhaHash, ts(now())],
+        );
         // Outras sessões (outro computador, celular perdido) caem; esta continua.
         await q.query('DELETE FROM sessoes WHERE usuario_id = $1 AND id <> $2', [user.id, user.sessionId]);
         await audit(q, user.empresaId, user.id, 'senha.trocada', { ip });
+      });
+    },
+
+    /**
+     * Primeiro acesso com a senha temporária: a pessoa cria a dela. Só vale enquanto a sessão está
+     * marcada para trocar (acabou de entrar com a temporária), por isso não pede a atual de novo.
+     */
+    async firstPassword(user: SessionUser, nova: string, ip: string) {
+      if (!user.trocarSenha) throw new AuthError('PROIBIDO', 'Use "Trocar senha" em Minha conta.');
+      const row = await findUserById(user.id);
+      if (row && (await verifyPassword(nova, row.senha_hash)))
+        throw new AuthError('SENHA_FRACA', 'Crie uma senha diferente da temporária.');
+      checkNewPassword(nova, { email: user.email ?? undefined, user: user.usuario, name: user.nome });
+      const senhaHash = await hash(nova);
+      await db.forCompany(user.empresaId, async (q) => {
+        await q.query(
+          'UPDATE usuarios SET senha_hash = $2, senha_trocada_em = $3, trocar_senha = false WHERE id = $1',
+          [user.id, senhaHash, ts(now())],
+        );
+        await q.query('DELETE FROM sessoes WHERE usuario_id = $1 AND id <> $2', [user.id, user.sessionId]);
+        await audit(q, user.empresaId, user.id, 'senha.criada_no_primeiro_acesso', { ip });
       });
     },
 
@@ -355,7 +414,7 @@ export function createAuthService(db: Db, config: AuthConfig) {
           sealWithKey(config.masterKey, secret, totpContext(user.id)),
         ]),
       );
-      return { secret, uri: otpauthUri(secret, user.email) };
+      return { secret, uri: otpauthUri(secret, user.usuario) };
     },
 
     /** Confirma com um código do aplicativo; devolve os códigos de recuperação (mostrados uma vez). */
@@ -383,7 +442,7 @@ export function createAuthService(db: Db, config: AuthConfig) {
     },
 
     async totpDisable(user: SessionUser, senha: string, ip: string) {
-      const row = await findUserByEmail(user.email);
+      const row = await findUserById(user.id);
       if (!row || !(await verifyPassword(senha, row.senha_hash)))
         throw new AuthError('CREDENCIAIS', 'Senha incorreta.');
       await db.forCompany(user.empresaId, async (q) => {
@@ -395,134 +454,83 @@ export function createAuthService(db: Db, config: AuthConfig) {
       });
     },
 
-    /* ---------- equipe (PLT-06) ---------- */
+    /* ---------- equipe: o administrador cadastra as pessoas ---------- */
 
-    async createInvite(user: SessionUser, input: { email?: string; cargo: Cargo; dias: number }, ip: string) {
+    /** Cadastra a pessoa com uma senha temporária (mostrada uma vez ao administrador). */
+    async createUser(
+      user: SessionUser,
+      input: { nome: string; usuario: string; cargo: Cargo; email?: string },
+      ip: string,
+    ) {
       requireAdmin(user);
-      if (!INVITE_ROLES.includes(input.cargo)) throw new AuthError('INVALIDO', 'Cargo inválido.');
+      if (!TEAM_ROLES.includes(input.cargo)) throw new AuthError('INVALIDO', 'Cargo inválido.');
+      const usuario = normalizeUser(input.usuario);
+      if (!NEW_USER.test(usuario))
+        throw new AuthError(
+          'INVALIDO',
+          'Usuário: de 3 a 40 letras minúsculas, números, ponto, hífen ou sublinhado, sem espaço.',
+        );
       const email = input.email ? normalizeEmail(input.email) : null;
       if (email && !EMAIL.test(email)) throw new AuthError('INVALIDO', 'E-mail inválido.');
-      if (email && (await findUserByEmail(email)))
-        throw new AuthError('EMAIL_EM_USO', 'Já existe uma pessoa com este e-mail.');
-      const dias = Math.min(7, Math.max(1, Math.round(input.dias)));
-      const token = newToken();
-      const expiraEm = now() + dias * DAY;
-      const id = await db.forCompany(user.empresaId, async (q) => {
-        const { rows } = await q.query<{ id: string }>(
-          `INSERT INTO convites (empresa_id, email, cargo, token_hash, criado_por, criado_em, expira_em)
-           VALUES ($1, $2, $3, $4, $5, $6, $7) RETURNING id`,
-          [user.empresaId, email, input.cargo, tokenHash(token), user.id, ts(now()), ts(expiraEm)],
-        );
-        await audit(q, user.empresaId, user.id, 'convite.criado', {
-          alvo: rows[0]!.id,
-          detalhes: { cargo: input.cargo, dias, comEmail: !!email },
-          ip,
+      const nome = input.nome.trim().slice(0, 120);
+      if (!nome) throw new AuthError('INVALIDO', 'Informe o nome.');
+      const senha = newTemporaryPassword();
+      const senhaHash = await hash(senha);
+      const taken = () => new AuthError('EM_USO', 'Já existe uma pessoa com este usuário ou e-mail.');
+      if (await userTakenElsewhere(usuario, email)) throw taken();
+      const id = await db
+        .forCompany(user.empresaId, async (q) => {
+          const { rows } = await q.query<{ id: string }>(
+            `INSERT INTO usuarios (empresa_id, nome, usuario, email, senha_hash, cargo, trocar_senha)
+           VALUES ($1, $2, $3, $4, $5, $6, true) RETURNING id`,
+            [user.empresaId, nome, usuario, email, senhaHash, input.cargo],
+          );
+          await audit(q, user.empresaId, user.id, 'pessoa.cadastrada', {
+            alvo: rows[0]!.id,
+            detalhes: { cargo: input.cargo },
+            ip,
+          });
+          return rows[0]!.id;
+        })
+        .catch((e: unknown) => {
+          // Duas pessoas cadastradas ao mesmo tempo com o mesmo usuário: o índice único decide.
+          if ((e as { code?: string }).code === '23505') throw taken();
+          throw e;
         });
-        return rows[0]!.id;
-      });
-      return { id, token, expiraEm };
+      return { id, usuario, senhaTemporaria: senha };
     },
 
-    async listInvites(user: SessionUser) {
+    /** Esqueceu a senha: o administrador gera outra temporária e as sessões da pessoa caem. */
+    async resetPassword(user: SessionUser, id: string, ip: string) {
       requireAdmin(user);
-      return db.forCompany(user.empresaId, async (q) => {
-        const { rows } = await q.query<{
-          id: string;
-          email: string | null;
-          cargo: Cargo;
-          criado_em: Date;
-          expira_em: Date;
-          usado_em: Date | null;
-          revogado_em: Date | null;
-        }>(
-          `SELECT id, email::text AS email, cargo, criado_em, expira_em, usado_em, revogado_em
-             FROM convites ORDER BY criado_em DESC LIMIT 50`,
+      if (id === user.id) throw new AuthError('PROIBIDO', 'Para trocar a sua senha, use "Minha conta".');
+      const senha = newTemporaryPassword();
+      const senhaHash = await hash(senha);
+      const usuario = await db.forCompany(user.empresaId, async (q) => {
+        const { rows } = await q.query<{ usuario: string }>(
+          `UPDATE usuarios SET senha_hash = $2, trocar_senha = true, senha_trocada_em = $3
+            WHERE id = $1 RETURNING usuario::text AS usuario`,
+          [id, senhaHash, ts(now())],
         );
-        const t = now();
-        return rows.map((r) => ({
-          id: r.id,
-          email: r.email,
-          cargo: r.cargo,
-          criadoEm: new Date(r.criado_em).getTime(),
-          expiraEm: new Date(r.expira_em).getTime(),
-          situacao: r.revogado_em
-            ? ('revogado' as const)
-            : r.usado_em
-              ? ('usado' as const)
-              : new Date(r.expira_em).getTime() <= t
-                ? ('expirado' as const)
-                : ('pendente' as const),
-        }));
+        if (!rows[0]) throw new AuthError('NAO_ENCONTRADO', 'Pessoa não encontrada.');
+        await q.query('DELETE FROM sessoes WHERE usuario_id = $1', [id]);
+        await audit(q, user.empresaId, user.id, 'senha.redefinida_pelo_admin', { alvo: id, ip });
+        return rows[0].usuario;
       });
+      return { usuario, senhaTemporaria: senha };
     },
 
-    async revokeInvite(user: SessionUser, id: string, ip: string) {
+    /** Perdeu o celular sem os códigos de recuperação: o administrador desliga as duas etapas. */
+    async resetTwoFactor(user: SessionUser, id: string, ip: string) {
       requireAdmin(user);
       await db.forCompany(user.empresaId, async (q) => {
-        await q.query(
-          'UPDATE convites SET revogado_em = $2 WHERE id = $1 AND usado_em IS NULL AND revogado_em IS NULL',
-          [id, ts(now())],
+        const { rows } = await q.query(
+          `UPDATE usuarios SET totp_cifrado = NULL, totp_pendente = NULL, codigos_recuperacao = '{}'
+            WHERE id = $1 RETURNING id`,
+          [id],
         );
-        await audit(q, user.empresaId, user.id, 'convite.revogado', { alvo: id, ip });
-      });
-    },
-
-    /** O que a tela do convite mostra antes de aceitar. */
-    async inviteInfo(token: string) {
-      const { rows } = await db.asOwner.query<{
-        email: string | null;
-        cargo: Cargo;
-        empresa: string;
-        expira_em: Date;
-      }>(
-        `SELECT c.email::text AS email, c.cargo, e.nome AS empresa, c.expira_em
-           FROM convites c JOIN empresas e ON e.id = c.empresa_id
-          WHERE c.token_hash = $1 AND c.usado_em IS NULL AND c.revogado_em IS NULL AND c.expira_em > $2`,
-        [tokenHash(token), ts(now())],
-      );
-      const r = rows[0];
-      return r
-        ? { email: r.email, cargo: r.cargo, empresa: r.empresa, expiraEm: new Date(r.expira_em).getTime() }
-        : null;
-    },
-
-    async acceptInvite(token: string, input: { nome: string; email: string; senha: string }, ip: string) {
-      const email = normalizeEmail(input.email);
-      if (!EMAIL.test(email)) throw new AuthError('INVALIDO', 'E-mail inválido.');
-      checkNewPassword(input.senha, { email, name: input.nome });
-      const senhaHash = await hash(input.senha);
-      return db.ownerTx(async (q) => {
-        const { rows } = await q.query<{
-          id: string;
-          empresa_id: string;
-          email: string | null;
-          cargo: Cargo;
-        }>(
-          `SELECT id, empresa_id, email::text AS email, cargo FROM convites
-            WHERE token_hash = $1 AND usado_em IS NULL AND revogado_em IS NULL AND expira_em > $2
-            FOR UPDATE`,
-          [tokenHash(token), ts(now())],
-        );
-        const invite = rows[0];
-        if (!invite)
-          throw new AuthError('CONVITE_INVALIDO', 'Convite inválido, usado ou vencido. Peça um novo.');
-        if (invite.email && invite.email !== email)
-          throw new AuthError('CONVITE_INVALIDO', 'Este convite é para outro e-mail.');
-        const { rows: exists } = await q.query('SELECT 1 FROM usuarios WHERE email = $1', [email]);
-        if (exists.length) throw new AuthError('EMAIL_EM_USO', 'Já existe uma pessoa com este e-mail.');
-        const { rows: us } = await q.query<{ id: string }>(
-          `INSERT INTO usuarios (empresa_id, nome, email, senha_hash, cargo) VALUES ($1, $2, $3, $4, $5) RETURNING id`,
-          [invite.empresa_id, input.nome.trim().slice(0, 120), email, senhaHash, invite.cargo],
-        );
-        const u = { id: us[0]!.id, empresa_id: invite.empresa_id };
-        await q.query('UPDATE convites SET usado_em = $2, usado_por = $3 WHERE id = $1', [
-          invite.id,
-          ts(now()),
-          u.id,
-        ]);
-        await audit(q, invite.empresa_id, u.id, 'convite.aceito', { alvo: invite.id, ip });
-        const session = await createSession(q, u, ip);
-        return { token: session.token };
+        if (!rows[0]) throw new AuthError('NAO_ENCONTRADO', 'Pessoa não encontrada.');
+        await audit(q, user.empresaId, user.id, 'segundo_fator.removido_pelo_admin', { alvo: id, ip });
       });
     },
 
@@ -532,19 +540,24 @@ export function createAuthService(db: Db, config: AuthConfig) {
         const { rows } = await q.query<{
           id: string;
           nome: string;
-          email: string;
+          usuario: string;
+          email: string | null;
           cargo: Cargo;
           ativo: boolean;
           segundo_fator: boolean;
+          trocar_senha: boolean;
           ultimo_acesso: Date | null;
         }>(
-          `SELECT id, nome, email::text AS email, cargo, ativo, totp_cifrado IS NOT NULL AS segundo_fator, ultimo_acesso
+          `SELECT id, nome, usuario::text AS usuario, email::text AS email, cargo, ativo,
+                  totp_cifrado IS NOT NULL AS segundo_fator, trocar_senha, ultimo_acesso
              FROM usuarios ORDER BY ativo DESC, nome`,
         );
         return rows.map((r) => ({
           id: r.id,
           nome: r.nome,
+          usuario: r.usuario,
           email: r.email,
+          aguardandoPrimeiroAcesso: r.trocar_senha,
           cargo: r.cargo,
           ativo: r.ativo,
           segundoFator: r.segundo_fator,

@@ -8,6 +8,39 @@ sem aviso.
 
 Próximos passos na [ROADMAP.md](ROADMAP.md) (R0 · Uso em casa).
 
+## [0.14.0] · 2026-10-19
+
+Acesso simples, como um webmail. Ajuste do login da 0.13 a pedido do dono do produto.
+
+### Mudado
+
+- **Entrar com usuário e senha.** A tela de entrada pede só usuário e senha (com "mostrar
+  senha"); o código do celular aparece numa segunda tela, só para quem ligou a verificação em
+  duas etapas, com "Voltar".
+- **O administrador cadastra as pessoas** em Equipe: nome, usuário (sugerido a partir do nome) e
+  cargo. O app gera uma **senha temporária**, mostrada uma vez com o botão "Copiar". No primeiro
+  acesso a pessoa cria a própria senha ("Olá, Ana!") e só então usa o app.
+- Menu **⋯** de cada pessoa: **Gerar nova senha** (esqueceu a senha), **Desligar duas etapas**
+  (perdeu o celular), **Desativar** e **Reativar**. A lista mostra quem ainda não fez o primeiro
+  acesso.
+- "Segundo fator" passa a se chamar **verificação em duas etapas**, opcional; a central de
+  segurança mostra como dica, não como alerta. Tela de primeiro acesso da instalação renomeada
+  para "Configurar o Inspetor", com o usuário sugerido.
+- Quem já tinha acesso na 0.13 entra com o e-mail no campo "Usuário" e a mesma senha.
+
+### Removido
+
+- Convites por link (tela, rotas `convite-*` e tabela `convites`).
+
+### Segurança
+
+- Senha temporária com ≈59 bits, sem letras ambíguas; enquanto não é trocada, a sessão só cria a
+  senha definitiva ou sai (e-mail, CRM e equipe respondem `403 TROCAR_SENHA`). Nunca vai para a
+  trilha de auditoria.
+- Bloqueio de força bruta por usuário (5 erros em 15 minutos) e por IP (20).
+- A senha não pode conter o usuário. "Gerar nova senha" encerra todas as sessões da pessoa.
+- Migração `0002_acesso_simples` e [ADR-0012](docs/adr/0012-acesso-simples.md).
+
 ## [0.13.0] · 2026-10-19
 
 Sprint 5 (início da R1): PLT-05, PLT-06 e PRD-10. Antecipa a SEC-08 (MFA e sessão em cookie

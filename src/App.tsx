@@ -23,7 +23,7 @@ import { useSecurityStore } from '@/state/security-store';
 import { LockScreen } from '@/features/security/lock-screen';
 import { SecurityCenter } from '@/features/security/security-center';
 import { useAutoLock } from '@/features/security/use-auto-lock';
-import { AuthScreen, OtherUserScreen } from '@/features/auth/auth-screen';
+import { AuthScreen, FirstPasswordScreen, OtherUserScreen } from '@/features/auth/auth-screen';
 import { ProfileDialog, TeamDialog } from '@/features/auth/account-dialogs';
 import { useAuthStore } from '@/state/auth-store';
 
@@ -45,7 +45,8 @@ export function App() {
   useAutoLock();
   // Login da equipe (quando ligado) vem primeiro; depois o cofre é conferido antes de qualquer
   // leitura. Bloqueado ou sem login, nada é carregado do banco do navegador.
-  const signedIn = authMode === 'codigo' || (authMode === 'login' && !!user && !otherUser);
+  const signedIn =
+    authMode === 'codigo' || (authMode === 'login' && !!user && !user.trocarSenha && !otherUser);
   const ready = signedIn && !!vault && (!vault.enabled || vault.unlocked);
 
   useEffect(() => {
@@ -61,10 +62,10 @@ export function App() {
   }, [ready, loadFolders, loadAccounts, loadIntegrations]);
 
   if (!vault || authMode === 'carregando') return null;
-  if (authMode === 'login' && (!user || otherUser)) {
+  if (authMode === 'login' && (!user || user.trocarSenha || otherUser)) {
     return (
       <TooltipProvider>
-        {user && otherUser ? <OtherUserScreen /> : <AuthScreen />}
+        {!user ? <AuthScreen /> : user.trocarSenha ? <FirstPasswordScreen /> : <OtherUserScreen />}
         <Toaster position="bottom-right" richColors closeButton />
       </TooltipProvider>
     );

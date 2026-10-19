@@ -1,20 +1,44 @@
 # Login da equipe
 
-A partir da versão 0.13, cada pessoa pode entrar no Inspetor com **e-mail e senha próprios**, com
-**segundo fator** opcional pelo celular. O administrador **convida** pessoas por link e **desativa**
-quem sai da empresa, e o acesso cai na hora. É o primeiro passo da R1: os dados de quem entra
-(pessoas, sessões, convites e trilha de auditoria) passam a ficar no PostgreSQL da empresa.
+Entrar no Inspetor é como entrar num webmail: **usuário e senha**. Quem quiser liga a
+**verificação em duas etapas** (um código do celular além da senha). O administrador cadastra
+cada pessoa, passa um usuário e uma senha temporária, e **desativa** quem sai da empresa, com o
+acesso caindo na hora.
 
 > Sem banco configurado, nada muda: o app segue no modo "código de acesso da equipe".
 
-## O que muda para quem usa
+## Para quem usa
 
-| Antes (código de acesso)                      | Com o login da equipe                                                 |
-| --------------------------------------------- | --------------------------------------------------------------------- |
-| Um código igual para todos                    | E-mail e senha de cada pessoa; segundo fator opcional (recomendado)   |
-| Para tirar alguém, troca-se o código de todos | O administrador desativa a pessoa e as sessões dela caem na hora      |
-| Não se sabe quem fez o quê                    | Trilha de auditoria: entradas, erros de senha, convites, desativações |
-| —                                             | A sessão termina após 8 horas sem uso e, no máximo, depois de 7 dias  |
+1. Receba do administrador o endereço do site, o seu **usuário** e uma **senha temporária**.
+2. Entre com eles. Na primeira vez, o app pede para você **criar a sua senha** (pelo menos 12
+   caracteres; dica: três ou quatro palavras que só você junta). A temporária deixa de valer.
+3. Opcional: em **Minha conta** (ícone de pessoa, embaixo à esquerda), ligue a **verificação em
+   duas etapas**. Leia o QR Code com um aplicativo autenticador (Google ou Microsoft
+   Authenticator, Authy) e guarde os oito códigos de recuperação.
+
+**Esqueci a senha.** Fale com o administrador: ele gera uma nova senha temporária e você cria a
+sua de novo no próximo acesso.
+
+**Perdi o celular.** Entre com um dos códigos de recuperação. Sem eles, o administrador desliga a
+verificação em duas etapas da sua conta e você liga de novo.
+
+## Para o administrador
+
+Em **Equipe** (ícone de duas pessoas, embaixo à esquerda):
+
+- **Adicionar pessoa:** nome, usuário (o app sugere, ex.: `ana.souza`) e cargo. Aparecem o
+  usuário e a senha temporária, uma vez só, com o botão **Copiar**. Passe por um canal de
+  confiança (pessoalmente, WhatsApp da empresa).
+- No menu **⋯** de cada pessoa: **Gerar nova senha** (esqueceu a senha; as sessões dela caem),
+  **Desligar duas etapas** (perdeu o celular) e **Desativar** / **Reativar**.
+- A lista mostra quem ainda não fez o primeiro acesso, quem usa duas etapas e o último acesso.
+
+| Antes (código de acesso)                      | Com o login da equipe                                                  |
+| --------------------------------------------- | ---------------------------------------------------------------------- |
+| Um código igual para todos                    | Usuário e senha de cada pessoa; duas etapas opcional                   |
+| Para tirar alguém, troca-se o código de todos | O administrador desativa a pessoa e as sessões dela caem na hora       |
+| Não se sabe quem fez o quê                    | Trilha de auditoria: entradas, erros de senha, cadastros, desativações |
+| —                                             | A sessão termina após 8 horas sem uso e, no máximo, depois de 7 dias   |
 
 Os e-mails, as contas e as análises continuam no navegador de cada pessoa (com o cofre, cifrados)
 até as próximas histórias da R1 (senhas no servidor e tempo real, PLT-08 e PLT-09). Se outra
@@ -31,41 +55,41 @@ pessoa entrar no mesmo navegador, o app pede para apagar os dados da anterior an
    ```
 
    Guarde uma cópia da `APP_MASTER_KEY` fora do servidor (cofre de senhas da empresa). Ela cifra
-   o segundo fator: sem ela, todos precisam ativá-lo de novo.
+   a verificação em duas etapas: sem ela, todos precisam ligá-la de novo.
 
 2. Suba com o banco: `docker compose --profile equipe up -d`. O servidor aplica as migrações
    sozinho ao subir (`npm run db:migrate` faz o mesmo à mão).
-3. Abra o site. Na tela **Primeiro acesso**, crie o administrador informando o
-   `APP_ACCESS_CODE` do `.env` (só quem instalou o sabe).
-4. Em **Equipe** (ícone de pessoas, embaixo à esquerda), gere um convite e mande o link para a
-   pessoa por um canal de confiança. O link vale de 1 a 7 dias e serve uma vez.
+3. Abra o site. Na tela **Configurar o Inspetor** (só aparece uma vez), crie o administrador
+   informando o `APP_ACCESS_CODE` do `.env`: prova que é quem instalou.
+4. Cadastre a equipe em **Equipe**.
 
 O banco não publica porta para fora: só o app o acessa, pela rede interna do Docker.
 
+**Atualizando da 0.13:** quem já tinha acesso entra com o **e-mail** no campo "Usuário" e a mesma
+senha de antes. Os convites por link deixam de existir (a migração `0002_acesso_simples` os
+apaga).
+
 ## Segurança
 
-- **Senha:** pelo menos 12 caracteres, recusa as mais comuns e as que contêm o nome ou o e-mail
-  (OWASP ASVS 5.0 V6). Guardada com scrypt (N=2¹⁷), nunca em texto.
-- **Segundo fator:** aplicativo autenticador (Google ou Microsoft Authenticator, Authy, 1Password,
-  Bitwarden), padrão TOTP. Código usado não vale de novo. Oito códigos de recuperação de uso
-  único para quem perde o celular. O segredo fica cifrado com a chave mestra (AES-256-GCM).
+- **Senha:** pelo menos 12 caracteres, recusa as mais comuns e as que contêm o usuário, o nome ou
+  o e-mail (OWASP ASVS 5.0 V6). Guardada com scrypt (N=2¹⁷), nunca em texto.
+- **Senha temporária:** 12 caracteres sorteados (≈59 bits), sem letras que se confundem
+  (`abcd-efgh-jkmn`). Enquanto a pessoa não cria a dela, a sessão só serve para isso: e-mail, CRM,
+  equipe e duas etapas respondem `403 TROCAR_SENHA`. Não vai para a trilha de auditoria.
+- **Verificação em duas etapas:** aplicativo autenticador, padrão TOTP. Código usado não vale de
+  novo. Oito códigos de recuperação de uso único. O segredo fica cifrado com a chave mestra
+  (AES-256-GCM).
 - **Sessão:** cookie `__Host-` com `HttpOnly`, `Secure` e `SameSite=Strict`: o JavaScript da
   página não lê o token e outro site não consegue usá-lo. No banco fica só o resumo SHA-256.
-- **Força bruta:** 5 senhas erradas para o mesmo e-mail em 15 minutos bloqueiam o e-mail por 15
-  minutos; 20 erros do mesmo IP bloqueiam o IP. A mensagem de erro não revela se o e-mail existe.
-- **Convite:** o token vai depois do `#` do link, parte que o navegador não envia ao servidor nem
-  aparece em registros de acesso. Pode ser restrito a um e-mail e cancelado a qualquer momento.
+- **Força bruta:** 5 senhas erradas para o mesmo usuário em 15 minutos bloqueiam o usuário por
+  15 minutos; 20 erros do mesmo IP bloqueiam o IP. A mensagem de erro não revela se o usuário
+  existe.
 - **Isolamento:** toda consulta da empresa roda com Row-Level Security do PostgreSQL, num papel
   sem permissão de apagar ou alterar a trilha de auditoria.
-- **Trocar a senha** encerra as sessões nos outros aparelhos.
+- **Trocar a senha** encerra as sessões nos outros aparelhos; **gerar nova senha** (administrador)
+  encerra todas as sessões da pessoa.
 
 ## Perguntas frequentes
-
-**Esqueci a senha.** Peça ao administrador para desativar o acesso antigo e mandar um convite novo
-(redefinição por e-mail entra numa próxima versão).
-
-**Perdi o celular do segundo fator.** Entre com um dos códigos de recuperação e ative o segundo
-fator de novo em **Minha conta**.
 
 **Funciona na Vercel?** O login da equipe é para o servidor próprio (ele precisa do PostgreSQL da
 empresa). Na Vercel, o app segue no modo código de acesso.

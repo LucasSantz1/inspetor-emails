@@ -66,9 +66,11 @@ português.
 
 **Login da equipe** ([docs/login-da-equipe.md](docs/login-da-equipe.md))
 
-- Cada pessoa entra com e-mail e senha próprios, com **segundo fator** pelo celular (opcional).
-- O administrador **convida** por link (1 a 7 dias, uso único) e **desativa** quem sai: o acesso cai
-  na hora. Trilha de auditoria de entradas, convites e desativações.
+- Simples como um webmail: **usuário e senha**; quem quiser liga a **verificação em duas etapas**
+  pelo celular.
+- O administrador **cadastra** cada pessoa (o app gera uma senha temporária, trocada no primeiro
+  acesso), **gera nova senha** para quem esqueceu e **desativa** quem sai: o acesso cai na hora.
+  Trilha de auditoria de entradas, cadastros e desativações.
 - Liga com o PostgreSQL da empresa (`docker compose --profile equipe up -d`); sem banco, vale o
   código de acesso da equipe.
 - **Assinatura por conta** com a logo da empresa embutida na mensagem (nunca link externo) e

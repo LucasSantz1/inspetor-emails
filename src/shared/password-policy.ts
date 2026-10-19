@@ -1,7 +1,7 @@
 /**
  * Regras de senha do login (PLT-05), iguais no navegador (aviso na hora) e no servidor (decisão).
  * Segue a OWASP ASVS 5.0 V6: pelo menos 12 caracteres, sem regras de composição forçada, bloqueio
- * das senhas mais comuns e de senhas que contêm o próprio e-mail ou nome.
+ * das senhas mais comuns e de senhas que contêm o próprio usuário, e-mail ou nome.
  */
 export const MIN_PASSWORD_LENGTH = 12;
 export const MAX_PASSWORD_LENGTH = 128;
@@ -57,7 +57,7 @@ const fold = (s: string) => s.normalize('NFD').replace(/[̀-ͯ]/g, '').toLowerCa
 /** Problema da senha em português, ou null se ela serve. */
 export function passwordProblem(
   password: string,
-  context: { email?: string; name?: string } = {},
+  context: { email?: string; name?: string; user?: string } = {},
 ): string | null {
   if (password.length < MIN_PASSWORD_LENGTH) return `Use pelo menos ${MIN_PASSWORD_LENGTH} caracteres.`;
   if (password.length > MAX_PASSWORD_LENGTH) return `Use no máximo ${MAX_PASSWORD_LENGTH} caracteres.`;
@@ -68,6 +68,8 @@ export function passwordProblem(
   if (new Set(f).size < 5) return 'Use uma senha mais variada (por exemplo, três ou quatro palavras).';
   const local = fold(context.email?.split('@')[0] ?? '');
   if (local.length >= 4 && f.includes(local)) return 'A senha não pode conter o seu e-mail.';
+  const user = fold(context.user?.split('@')[0] ?? '');
+  if (user.length >= 4 && f.includes(user)) return 'A senha não pode conter o seu usuário.';
   for (const part of fold(context.name ?? '').split(/\s+/)) {
     if (part.length >= 4 && f.includes(part)) return 'A senha não pode conter o seu nome.';
   }

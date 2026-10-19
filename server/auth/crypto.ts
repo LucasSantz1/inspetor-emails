@@ -4,7 +4,9 @@
  * - Senha: scrypt (N=2^17, r=8, p=1, 64 bytes, sal de 16 bytes), parâmetros recomendados pela OWASP
  *   para quem não usa Argon2id. O formato guarda os parâmetros: dá para endurecer depois sem
  *   invalidar as senhas antigas (`needsRehash`).
- * - Tokens (sessão, convite, recuperação): 32 bytes aleatórios; no banco só o SHA-256.
+ * - Tokens (sessão, recuperação): 32 bytes aleatórios; no banco só o SHA-256.
+ * - Senha temporária (dada pelo administrador): 15 caracteres aleatórios fáceis de ditar, válida
+ *   só até a pessoa criar a dela no primeiro acesso.
  * - Segredo do segundo fator: AES-256-GCM com a chave mestra (`APP_MASTER_KEY`), fora do banco.
  */
 import {
@@ -12,6 +14,7 @@ import {
   createDecipheriv,
   createHash,
   randomBytes,
+  randomInt,
   scrypt,
   timingSafeEqual,
 } from 'node:crypto';
@@ -82,4 +85,17 @@ export function openWithKey(key: Buffer, sealed: Buffer, context: string): strin
   decipher.setAAD(Buffer.from(context, 'utf8'));
   decipher.setAuthTag(sealed.subarray(12, 28));
   return Buffer.concat([decipher.update(sealed.subarray(28)), decipher.final()]).toString('utf8');
+}
+
+/** Sem letras e números que se confundem ao ditar ou ler (0/o, 1/l/i). */
+const READABLE = 'abcdefghjkmnpqrstuvwxyz23456789';
+
+/** Senha temporária no formato `abcd-efgh-jkmn` (12 sorteios de 31 símbolos ≈ 59 bits). */
+export function newTemporaryPassword(): string {
+  let out = '';
+  for (let i = 0; i < 12; i++) {
+    if (i && i % 4 === 0) out += '-';
+    out += READABLE[randomInt(READABLE.length)];
+  }
+  return out;
 }

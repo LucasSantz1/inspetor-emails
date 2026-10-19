@@ -3,7 +3,7 @@
  * app funciona como antes.
  */
 import { create } from 'zustand';
-import { authApi, inviteTokenFromHash, type AuthUser } from '@/services/auth/auth-api';
+import { authApi, type AuthUser } from '@/services/auth/auth-api';
 import { onSessionExpired } from '@/services/mail/api-client';
 
 const LAST_USER_KEY = 'inspetor:ultimo-usuario';
@@ -14,8 +14,6 @@ interface AuthState {
   mode: AuthMode;
   needsSetup: boolean;
   user: AuthUser | null;
-  /** Token de convite vindo do link (`#convite=…`). */
-  inviteToken: string | null;
   /** A sessão terminou enquanto o app estava aberto. */
   expired: boolean;
   /** Este navegador guarda dados de outra pessoa (precisa apagar antes de seguir). */
@@ -26,7 +24,6 @@ interface AuthState {
   init(): Promise<void>;
   refresh(): Promise<void>;
   logout(): Promise<void>;
-  clearInvite(): void;
   acceptLocalData(): void;
   openTeam(): void;
   closeTeam(): void;
@@ -66,7 +63,6 @@ export const useAuthStore = create<AuthState>()((set, get) => {
     mode: 'carregando',
     needsSetup: false,
     user: null,
-    inviteToken: inviteTokenFromHash(),
     expired: false,
     otherUser: null,
     teamOpen: false,
@@ -82,11 +78,6 @@ export const useAuthStore = create<AuthState>()((set, get) => {
     async logout() {
       await authApi.logout().catch(() => {});
       set({ user: null, expired: false, teamOpen: false, profileOpen: false });
-    },
-    clearInvite() {
-      if (location.hash.startsWith('#convite='))
-        history.replaceState(null, '', location.pathname + location.search);
-      set({ inviteToken: null });
     },
     /** Depois de apagar os dados da outra pessoa, este navegador passa a ser da pessoa atual. */
     acceptLocalData() {

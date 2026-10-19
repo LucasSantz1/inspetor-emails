@@ -72,7 +72,8 @@ São 23 tabelas no rascunho (a 23ª, `integracoes_crm`, guarda as conexões com 
    número de tabelas crescer). Nos testes, o PGlite roda as mesmas migrações.
 3. **Migrações:** versionadas no repositório (`server/db/migrations/0001_login.sql` em diante),
    aplicadas pelo servidor ao subir ou por `npm run db:migrate`. A primeira (0.13) cria empresas,
-   pessoas, sessões, convites e auditoria — guia em [login-da-equipe.md](login-da-equipe.md).
+   pessoas, sessões e auditoria; a `0002` (0.14) troca o e-mail pelo usuário no login e tira os
+   convites — guia em [login-da-equipe.md](login-da-equipe.md).
 4. **Empresa da sessão:** cada pedido abre uma transação e executa `SET LOCAL ROLE inspetor_app`
    e `SET LOCAL app.empresa_id = '<id da empresa do usuário>'`. A Row-Level Security do PostgreSQL só
    deixa ver as linhas daquela empresa, mesmo que o código esqueça um filtro.

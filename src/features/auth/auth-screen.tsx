@@ -1,60 +1,88 @@
 /**
- * Telas de entrada do login da equipe (PLT-05, PLT-06): primeiro acesso, entrar (com segundo
- * fator quando ativo), aceitar convite e "dados de outra pessoa neste navegador".
+ * Telas de entrada, simples como um webmail: usuário e senha (e o código do celular, só para
+ * quem ligou a verificação em duas etapas). Também: primeiro acesso da instalação, criação da
+ * senha pessoal (quem entrou com a senha temporária) e "dados de outra pessoa neste navegador".
  */
-import { useEffect, useState } from 'react';
+import { useState } from 'react';
 import {
+  ArrowLeftIcon,
+  EyeIcon,
+  EyeOffIcon,
   KeyRoundIcon,
   Loader2Icon,
   LogInIcon,
   ShieldCheckIcon,
+  SmartphoneIcon,
   TriangleAlertIcon,
-  UserPlusIcon,
 } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
 import { BrandMark } from '@/features/theme/brand-mark';
-import { authApi, AuthApiError, type Cargo } from '@/services/auth/auth-api';
+import { authApi, AuthApiError, suggestUsername } from '@/services/auth/auth-api';
 import { passwordProblem } from '@/shared/password-policy';
 import { useAuthStore } from '@/state/auth-store';
 import { useSecurityStore } from '@/state/security-store';
 
-const CARGO_LABEL: Record<Cargo, string> = {
-  admin: 'administrador',
-  gestor: 'gestor',
-  corretor: 'corretor',
-  auditor: 'auditor',
-};
-
 function Frame({
   title,
+  subtitle,
   icon,
   children,
 }: {
   title: string;
-  icon: React.ReactNode;
+  subtitle?: React.ReactNode;
+  icon?: React.ReactNode;
   children: React.ReactNode;
 }) {
   return (
     <main className="bg-muted/40 flex min-h-svh items-center justify-center p-4">
       <div className="bg-card w-full max-w-sm space-y-5 rounded-xl border p-6 shadow-sm">
         <BrandMark />
-        <h1 className="flex items-center gap-2 text-lg font-semibold">
-          {icon} {title}
-        </h1>
+        <div className="space-y-1">
+          <h1 className="flex items-center gap-2 text-lg font-semibold">
+            {icon} {title}
+          </h1>
+          {subtitle && <p className="text-muted-foreground text-sm">{subtitle}</p>}
+        </div>
         {children}
       </div>
     </main>
   );
 }
 
-function Field(props: React.ComponentProps<typeof Input> & { label: string; hint?: string | null }) {
-  const { label, hint, id, ...rest } = props;
+type FieldProps = React.ComponentProps<typeof Input> & { label: string; hint?: string | null };
+
+function Field({ label, hint, id, ...rest }: FieldProps) {
   return (
     <div className="space-y-1.5">
       <Label htmlFor={id}>{label}</Label>
       <Input id={id} {...rest} />
+      {hint && <p className="text-muted-foreground text-xs">{hint}</p>}
+    </div>
+  );
+}
+
+/** Campo de senha com "mostrar/ocultar", para conferir o que foi digitado. */
+function PasswordField({ label, hint, id, ...rest }: Omit<FieldProps, 'type'>) {
+  const [visible, setVisible] = useState(false);
+  return (
+    <div className="space-y-1.5">
+      <Label htmlFor={id}>{label}</Label>
+      <div className="relative">
+        <Input id={id} type={visible ? 'text' : 'password'} className="pr-10" {...rest} />
+        <Button
+          type="button"
+          variant="ghost"
+          size="icon-sm"
+          className="absolute top-1/2 right-1 -translate-y-1/2"
+          aria-label={visible ? 'Ocultar senha' : 'Mostrar senha'}
+          aria-pressed={visible}
+          onClick={() => setVisible((v) => !v)}
+        >
+          {visible ? <EyeOffIcon /> : <EyeIcon />}
+        </Button>
+      </div>
       {hint && <p className="text-muted-foreground text-xs">{hint}</p>}
     </div>
   );
@@ -93,7 +121,7 @@ function useSubmit() {
 function LoginForm() {
   const refresh = useAuthStore((s) => s.refresh);
   const expired = useAuthStore((s) => s.expired);
-  const [email, setEmail] = useState('');
+  const [usuario, setUsuario] = useState('');
   const [senha, setSenha] = useState('');
   const [codigo, setCodigo] = useState('');
   const [needsCode, setNeedsCode] = useState(false);
@@ -102,7 +130,7 @@ function LoginForm() {
   const submit = () =>
     run(async () => {
       try {
-        await authApi.login({ email, senha, codigo: needsCode ? codigo : undefined });
+        await authApi.login({ usuario, senha, codigo: needsCode ? codigo : undefined });
         await refresh();
       } catch (e) {
         if (e instanceof AuthApiError && (e.code as string) === 'SEGUNDO_FATOR' && !needsCode) {
@@ -116,10 +144,17 @@ function LoginForm() {
     });
 
   return (
-    <Frame title="Entrar" icon={<LogInIcon className="size-5" aria-hidden />}>
-      {expired && (
-        <p className="text-muted-foreground text-sm">Sua sessão terminou. Entre de novo para continuar.</p>
-      )}
+    <Frame
+      title={needsCode ? 'Código de verificação' : 'Entrar'}
+      icon={needsCode ? <SmartphoneIcon className="size-5" aria-hidden /> : undefined}
+      subtitle={
+        needsCode
+          ? 'Abra o aplicativo autenticador no celular e digite os 6 números.'
+          : expired
+            ? 'Sua sessão terminou. Entre de novo para continuar.'
+            : undefined
+      }
+    >
       <form
         className="space-y-3"
         onSubmit={(e) => {
@@ -130,19 +165,20 @@ function LoginForm() {
         {!needsCode ? (
           <>
             <Field
-              id="login-email"
-              label="E-mail"
-              type="email"
+              id="login-usuario"
+              label="Usuário"
               autoComplete="username"
-              value={email}
-              onChange={(e) => setEmail(e.target.value)}
+              autoCapitalize="none"
+              autoCorrect="off"
+              spellCheck={false}
+              value={usuario}
+              onChange={(e) => setUsuario(e.target.value)}
               required
               autoFocus
             />
-            <Field
+            <PasswordField
               id="login-senha"
               label="Senha"
-              type="password"
               autoComplete="current-password"
               value={senha}
               onChange={(e) => setSenha(e.target.value)}
@@ -152,12 +188,12 @@ function LoginForm() {
         ) : (
           <Field
             id="login-codigo"
-            label="Código do aplicativo autenticador"
+            label="Código"
             inputMode="numeric"
             autoComplete="one-time-code"
             value={codigo}
             onChange={(e) => setCodigo(e.target.value)}
-            hint="Os 6 números do aplicativo (Google ou Microsoft Authenticator, Authy…). Sem o celular, use um código de recuperação."
+            hint="Sem o celular? Use um dos códigos de recuperação que você guardou."
             required
             autoFocus
           />
@@ -167,44 +203,61 @@ function LoginForm() {
           {busy ? <Loader2Icon className="animate-spin" /> : <LogInIcon />}{' '}
           {needsCode ? 'Confirmar' : 'Entrar'}
         </Button>
+        {needsCode && (
+          <Button
+            type="button"
+            variant="ghost"
+            className="w-full"
+            onClick={() => {
+              setNeedsCode(false);
+              setCodigo('');
+              setSenha('');
+              setError(null);
+            }}
+          >
+            <ArrowLeftIcon /> Voltar
+          </Button>
+        )}
       </form>
-      <p className="text-muted-foreground text-xs">
-        Esqueceu a senha? Peça ao administrador da sua empresa um novo convite.
-      </p>
+      {!needsCode && (
+        <p className="text-muted-foreground text-xs">
+          Esqueceu a senha ou ainda não tem acesso? Fale com o administrador da sua empresa.
+        </p>
+      )}
     </Frame>
   );
 }
 
-function PasswordFields({
+function NewPasswordFields({
   senha,
   setSenha,
   confirma,
   setConfirma,
   context,
+  label = 'Senha',
 }: {
   senha: string;
   setSenha(v: string): void;
   confirma: string;
   setConfirma(v: string): void;
-  context: { email?: string; name?: string };
+  context: { email?: string; name?: string; user?: string };
+  label?: string;
 }) {
   const problem = senha ? passwordProblem(senha, context) : null;
   return (
     <>
-      <Field
+      <PasswordField
         id="nova-senha"
-        label="Senha"
-        type="password"
+        label={label}
         autoComplete="new-password"
         value={senha}
         onChange={(e) => setSenha(e.target.value)}
         hint={problem ?? 'Pelo menos 12 caracteres. Dica: três ou quatro palavras que só você junta.'}
         required
       />
-      <Field
+      <PasswordField
         id="confirma-senha"
         label="Repita a senha"
-        type="password"
         autoComplete="new-password"
         value={confirma}
         onChange={(e) => setConfirma(e.target.value)}
@@ -219,25 +272,27 @@ function SetupForm() {
   const refresh = useAuthStore((s) => s.refresh);
   const [empresa, setEmpresa] = useState('');
   const [nome, setNome] = useState('');
-  const [email, setEmail] = useState('');
+  const [usuario, setUsuario] = useState('');
+  const [usuarioEditado, setUsuarioEditado] = useState(false);
   const [senha, setSenha] = useState('');
   const [confirma, setConfirma] = useState('');
   const [codigo, setCodigo] = useState('');
   const { busy, error, run } = useSubmit();
-  const valid = !passwordProblem(senha, { email, name: nome }) && senha === confirma;
+  const valid = !passwordProblem(senha, { user: usuario, name: nome }) && senha === confirma;
 
   return (
-    <Frame title="Primeiro acesso" icon={<ShieldCheckIcon className="size-5" aria-hidden />}>
-      <p className="text-muted-foreground text-sm">
-        Crie o administrador da empresa. Depois, convide a equipe pelo menu "Equipe".
-      </p>
+    <Frame
+      title="Configurar o Inspetor"
+      icon={<ShieldCheckIcon className="size-5" aria-hidden />}
+      subtitle="Só na primeira vez: crie o administrador. Depois ele cadastra o resto da equipe."
+    >
       <form
         className="space-y-3"
         onSubmit={(e) => {
           e.preventDefault();
           if (valid)
             void run(async () => {
-              await authApi.setup({ empresa, nome, email, senha, codigo });
+              await authApi.setup({ empresa, nome, usuario, senha, codigo });
               await refresh();
             });
         }}
@@ -255,32 +310,39 @@ function SetupForm() {
           label="Seu nome"
           autoComplete="name"
           value={nome}
-          onChange={(e) => setNome(e.target.value)}
+          onChange={(e) => {
+            setNome(e.target.value);
+            if (!usuarioEditado) setUsuario(suggestUsername(e.target.value));
+          }}
           required
         />
         <Field
-          id="setup-email"
-          label="Seu e-mail"
-          type="email"
+          id="setup-usuario"
+          label="Seu usuário"
           autoComplete="username"
-          value={email}
-          onChange={(e) => setEmail(e.target.value)}
+          autoCapitalize="none"
+          spellCheck={false}
+          value={usuario}
+          onChange={(e) => {
+            setUsuarioEditado(true);
+            setUsuario(e.target.value.toLowerCase());
+          }}
+          hint="É o que você digita para entrar. Sem espaço nem acento."
           required
         />
-        <PasswordFields
+        <NewPasswordFields
           senha={senha}
           setSenha={setSenha}
           confirma={confirma}
           setConfirma={setConfirma}
-          context={{ email, name: nome }}
+          context={{ user: usuario, name: nome }}
         />
-        <Field
+        <PasswordField
           id="setup-codigo"
-          label="Código de acesso da instalação"
-          type="password"
+          label="Código da instalação"
           value={codigo}
           onChange={(e) => setCodigo(e.target.value)}
-          hint="O APP_ACCESS_CODE do arquivo .env do servidor. Só quem instalou sabe."
+          hint="Está no arquivo .env do servidor (APP_ACCESS_CODE). Prova que é você quem instalou."
           required
         />
         <ErrorLine text={error} />
@@ -292,92 +354,47 @@ function SetupForm() {
   );
 }
 
-function InviteForm({ token }: { token: string }) {
+/** Entrou com a senha temporária: cria a própria antes de usar o app. */
+export function FirstPasswordScreen() {
+  const user = useAuthStore((s) => s.user)!;
   const refresh = useAuthStore((s) => s.refresh);
-  const clearInvite = useAuthStore((s) => s.clearInvite);
-  const [info, setInfo] = useState<Awaited<ReturnType<typeof authApi.inviteInfo>> | null | 'erro'>(null);
-  const [nome, setNome] = useState('');
-  const [email, setEmail] = useState('');
+  const logout = useAuthStore((s) => s.logout);
   const [senha, setSenha] = useState('');
   const [confirma, setConfirma] = useState('');
   const { busy, error, run } = useSubmit();
-
-  useEffect(() => {
-    authApi
-      .inviteInfo(token)
-      .then((i) => {
-        setInfo(i);
-        if (i.email) setEmail(i.email);
-      })
-      .catch(() => setInfo('erro'));
-  }, [token]);
-
-  if (info === null)
-    return (
-      <Frame title="Convite" icon={<UserPlusIcon className="size-5" aria-hidden />}>
-        <Loader2Icon className="text-muted-foreground mx-auto animate-spin" />
-      </Frame>
-    );
-  if (info === 'erro')
-    return (
-      <Frame title="Convite inválido" icon={<UserPlusIcon className="size-5" aria-hidden />}>
-        <p className="text-muted-foreground text-sm">
-          Este convite foi usado, cancelado ou venceu. Peça um novo ao administrador da sua empresa.
-        </p>
-        <Button variant="outline" className="w-full" onClick={clearInvite}>
-          Ir para a tela de entrada
-        </Button>
-      </Frame>
-    );
-
-  const valid = !passwordProblem(senha, { email, name: nome }) && senha === confirma;
+  const context = { user: user.usuario, name: user.nome, email: user.email ?? undefined };
+  const valid = !passwordProblem(senha, context) && senha === confirma;
   return (
-    <Frame title={`Entrar na equipe ${info.empresa}`} icon={<UserPlusIcon className="size-5" aria-hidden />}>
-      <p className="text-muted-foreground text-sm">
-        Você foi convidado como {CARGO_LABEL[info.cargo]}. O convite vale até{' '}
-        {new Date(info.expiraEm).toLocaleString('pt-BR', { dateStyle: 'short', timeStyle: 'short' })}.
-      </p>
+    <Frame
+      title={`Olá, ${user.nome.split(/\s+/)[0]}!`}
+      icon={<KeyRoundIcon className="size-5" aria-hidden />}
+      subtitle="Você entrou com uma senha temporária. Crie agora a sua senha; só você vai saber."
+    >
       <form
         className="space-y-3"
         onSubmit={(e) => {
           e.preventDefault();
           if (valid)
             void run(async () => {
-              await authApi.acceptInvite({ token, nome, email, senha });
-              clearInvite();
+              await authApi.firstPassword(senha);
               await refresh();
             });
         }}
       >
-        <Field
-          id="convite-nome"
-          label="Seu nome"
-          autoComplete="name"
-          value={nome}
-          onChange={(e) => setNome(e.target.value)}
-          required
-          autoFocus
-        />
-        <Field
-          id="convite-email"
-          label="Seu e-mail"
-          type="email"
-          autoComplete="username"
-          value={email}
-          readOnly={!!info.email}
-          onChange={(e) => setEmail(e.target.value)}
-          required
-        />
-        <PasswordFields
+        <NewPasswordFields
           senha={senha}
           setSenha={setSenha}
           confirma={confirma}
           setConfirma={setConfirma}
-          context={{ email, name: nome }}
+          context={context}
+          label="Nova senha"
         />
         <ErrorLine text={error} />
         <Button type="submit" className="w-full" disabled={busy || !valid}>
-          {busy ? <Loader2Icon className="animate-spin" /> : <UserPlusIcon />} Criar meu acesso
+          {busy ? <Loader2Icon className="animate-spin" /> : <KeyRoundIcon />} Salvar e continuar
+        </Button>
+        <Button type="button" variant="ghost" className="w-full" onClick={() => void logout()}>
+          Sair
         </Button>
       </form>
     </Frame>
@@ -421,7 +438,5 @@ export function OtherUserScreen() {
 
 export function AuthScreen() {
   const needsSetup = useAuthStore((s) => s.needsSetup);
-  const inviteToken = useAuthStore((s) => s.inviteToken);
-  if (inviteToken) return <InviteForm token={inviteToken} />;
   return needsSetup ? <SetupForm /> : <LoginForm />;
 }

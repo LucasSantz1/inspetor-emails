@@ -1,12 +1,12 @@
 // @vitest-environment node
 /**
- * Login da equipe (PLT-05) e convites (PLT-06) contra um PostgreSQL embutido (PGlite), com a
- * mesma migração da produção e Row-Level Security de verdade.
+ * Login da equipe (PLT-05) e cadastro pelo administrador (PLT-06) contra um PostgreSQL embutido
+ * (PGlite), com as mesmas migrações da produção e Row-Level Security de verdade.
  */
 import { randomBytes } from 'node:crypto';
 import type { Db } from '../../db/db.js';
 import { counterAt, totpAt } from '../totp.js';
-import { AuthError, createAuthService, type AuthService } from '../service.js';
+import { AuthError, createAuthService, type AuthService, type SessionUser } from '../service.js';
 import { testDb } from './pglite.js';
 
 const LIGHT = { N: 1024, r: 8, p: 1, keylen: 64 } as const;
@@ -14,7 +14,7 @@ const IP = '203.0.113.7';
 const ADMIN = {
   empresa: 'Imobiliária Exemplo',
   nome: 'Paula Gestora',
-  email: 'paula@exemplo.com.br',
+  usuario: 'paula',
   senha: 'cavalo azul bateria grampo',
 };
 
@@ -55,9 +55,7 @@ describe('primeiro acesso e login', () => {
       empresaNome: 'Imobiliária Exemplo',
     });
     expect(await auth.needsSetup()).toBe(false);
-    expect(await code(() => auth.setup({ ...ADMIN, email: 'outro@exemplo.com.br' }, IP))).toBe(
-      'JA_CONFIGURADO',
-    );
+    expect(await code(() => auth.setup({ ...ADMIN, usuario: 'outra' }, IP))).toBe('JA_CONFIGURADO');
   });
 
   it('recusa senha fraca, comum ou com o próprio nome', async () => {
@@ -66,32 +64,36 @@ describe('primeiro acesso e login', () => {
     expect(await code(() => auth.setup({ ...ADMIN, senha: 'paula-gestora-2026' }, IP))).toBe('SENHA_FRACA');
   });
 
-  it('senha errada não diz se o e-mail existe; 5 erros bloqueiam o e-mail por 15 minutos', async () => {
+  it('senha errada não diz se o usuário existe; 5 erros bloqueiam o usuário por 15 minutos', async () => {
     await setupAdmin();
-    expect(await code(() => auth.login({ email: ADMIN.email, senha: 'errada errada errada' }, IP))).toBe(
+    expect(await code(() => auth.login({ usuario: ADMIN.usuario, senha: 'errada errada errada' }, IP))).toBe(
       'CREDENCIAIS',
     );
-    expect(await code(() => auth.login({ email: 'ninguem@exemplo.com.br', senha: 'x' }, IP))).toBe(
-      'CREDENCIAIS',
-    );
+    expect(await code(() => auth.login({ usuario: 'ninguem', senha: 'x' }, IP))).toBe('CREDENCIAIS');
     for (let i = 0; i < 4; i++)
-      await code(() => auth.login({ email: ADMIN.email, senha: 'errada' }, '198.51.100.1'));
-    expect(await code(() => auth.login({ email: ADMIN.email, senha: ADMIN.senha }, '198.51.100.2'))).toBe(
+      await code(() => auth.login({ usuario: ADMIN.usuario, senha: 'errada' }, '198.51.100.1'));
+    expect(await code(() => auth.login({ usuario: ADMIN.usuario, senha: ADMIN.senha }, '198.51.100.2'))).toBe(
       'BLOQUEADO',
     );
     clock += 16 * 60_000;
-    expect(await code(() => auth.login({ email: ADMIN.email, senha: ADMIN.senha }, IP))).toBe('OK');
+    expect(await code(() => auth.login({ usuario: ADMIN.usuario, senha: ADMIN.senha }, IP))).toBe('OK');
   });
 
-  it('e-mail com maiúsculas e espaços entra igual', async () => {
+  it('usuário com maiúsculas e espaços entra igual', async () => {
     await setupAdmin();
-    const { token } = await auth.login({ email: '  PAULA@Exemplo.com.br ', senha: ADMIN.senha }, IP);
-    expect((await auth.session(token))?.email).toBe(ADMIN.email);
+    const { token } = await auth.login({ usuario: '  Paula ', senha: ADMIN.senha }, IP);
+    expect((await auth.session(token))?.usuario).toBe(ADMIN.usuario);
+  });
+
+  it('usuário do primeiro acesso precisa ser simples (sem espaço nem acento)', async () => {
+    expect(await code(() => auth.setup({ ...ADMIN, usuario: 'paula gestora' }, IP))).toBe('INVALIDO');
+    expect(await code(() => auth.setup({ ...ADMIN, usuario: 'joão' }, IP))).toBe('INVALIDO');
+    expect(await code(() => auth.setup({ ...ADMIN, usuario: 'pa' }, IP))).toBe('INVALIDO');
   });
 
   it('sessão expira por inatividade (8 h) e pelo tempo máximo (7 dias); sair encerra', async () => {
     await setupAdmin();
-    const { token } = await auth.login({ email: ADMIN.email, senha: ADMIN.senha }, IP);
+    const { token } = await auth.login({ usuario: ADMIN.usuario, senha: ADMIN.senha }, IP);
     clock += 7 * 3600_000;
     expect(await auth.session(token)).not.toBeNull(); // renova a inatividade
     clock += 7 * 3600_000;
@@ -99,7 +101,7 @@ describe('primeiro acesso e login', () => {
     clock += 9 * 3600_000;
     expect(await auth.session(token)).toBeNull();
 
-    const second = await auth.login({ email: ADMIN.email, senha: ADMIN.senha }, IP);
+    const second = await auth.login({ usuario: ADMIN.usuario, senha: ADMIN.senha }, IP);
     for (let i = 0; i < 30; i++) {
       clock += 6 * 3600_000; // usa a cada 6 h, mas…
       const s = await auth.session(second.token);
@@ -107,14 +109,14 @@ describe('primeiro acesso e login', () => {
     }
     expect(await auth.session(second.token)).toBeNull(); // …7 dias é o máximo
 
-    const third = await auth.login({ email: ADMIN.email, senha: ADMIN.senha }, IP);
+    const third = await auth.login({ usuario: ADMIN.usuario, senha: ADMIN.senha }, IP);
     await auth.logout((await auth.session(third.token))!, IP);
     expect(await auth.session(third.token)).toBeNull();
   });
 
   it('o banco guarda só o resumo do token e a senha com scrypt', async () => {
     await setupAdmin();
-    const { token } = await auth.login({ email: ADMIN.email, senha: ADMIN.senha }, IP);
+    const { token } = await auth.login({ usuario: ADMIN.usuario, senha: ADMIN.senha }, IP);
     const { rows } = await db.asOwner.query<{ dump: string }>(
       `SELECT (SELECT string_agg(encode(token_hash, 'hex'), ',') FROM sessoes) || (SELECT string_agg(senha_hash, ',') FROM usuarios) AS dump`,
     );
@@ -133,22 +135,26 @@ describe('segundo fator (TOTP)', () => {
     const { recoveryCodes } = await auth.totpConfirm(admin, totpAt(secret, counterAt(clock)), IP);
     expect(recoveryCodes).toHaveLength(8);
 
-    expect(await code(() => auth.login({ email: ADMIN.email, senha: ADMIN.senha }, IP))).toBe(
+    expect(await code(() => auth.login({ usuario: ADMIN.usuario, senha: ADMIN.senha }, IP))).toBe(
       'SEGUNDO_FATOR',
     );
     clock += 30_000;
     const fresh = totpAt(secret, counterAt(clock));
-    expect(await code(() => auth.login({ email: ADMIN.email, senha: ADMIN.senha, codigo: fresh }, IP))).toBe(
-      'OK',
-    );
-    expect(await code(() => auth.login({ email: ADMIN.email, senha: ADMIN.senha, codigo: fresh }, IP))).toBe(
-      'SEGUNDO_FATOR',
-    );
     expect(
-      await code(() => auth.login({ email: ADMIN.email, senha: ADMIN.senha, codigo: recoveryCodes[0] }, IP)),
+      await code(() => auth.login({ usuario: ADMIN.usuario, senha: ADMIN.senha, codigo: fresh }, IP)),
     ).toBe('OK');
     expect(
-      await code(() => auth.login({ email: ADMIN.email, senha: ADMIN.senha, codigo: recoveryCodes[0] }, IP)),
+      await code(() => auth.login({ usuario: ADMIN.usuario, senha: ADMIN.senha, codigo: fresh }, IP)),
+    ).toBe('SEGUNDO_FATOR');
+    expect(
+      await code(() =>
+        auth.login({ usuario: ADMIN.usuario, senha: ADMIN.senha, codigo: recoveryCodes[0] }, IP),
+      ),
+    ).toBe('OK');
+    expect(
+      await code(() =>
+        auth.login({ usuario: ADMIN.usuario, senha: ADMIN.senha, codigo: recoveryCodes[0] }, IP),
+      ),
     ).toBe('SEGUNDO_FATOR');
   });
 
@@ -163,86 +169,121 @@ describe('segundo fator (TOTP)', () => {
   });
 });
 
-describe('convites e equipe (PLT-06)', () => {
-  it('convite por link cria a pessoa e já entra; não vale de novo', async () => {
+describe('equipe: o administrador cadastra (PLT-06)', () => {
+  async function addRui(admin: SessionUser, extra: { email?: string } = {}) {
+    return auth.createUser(admin, { nome: 'Rui Corretor', usuario: 'rui', cargo: 'corretor', ...extra }, IP);
+  }
+
+  it('cadastro gera senha temporária; no primeiro acesso a pessoa cria a dela', async () => {
     const admin = await setupAdmin();
-    const invite = await auth.createInvite(admin, { cargo: 'corretor', dias: 3 }, IP);
-    expect(await auth.inviteInfo(invite.token)).toMatchObject({
-      empresa: 'Imobiliária Exemplo',
-      cargo: 'corretor',
-    });
-    const { token } = await auth.acceptInvite(
-      invite.token,
-      { nome: 'Rui Corretor', email: 'rui@exemplo.com.br', senha: 'janela verde café 42' },
-      IP,
-    );
-    expect(await auth.session(token)).toMatchObject({ nome: 'Rui Corretor', cargo: 'corretor' });
-    expect(await auth.inviteInfo(invite.token)).toBeNull();
+    const { senhaTemporaria, usuario } = await addRui(admin);
+    expect(usuario).toBe('rui');
+    expect(senhaTemporaria).toMatch(/^[a-z2-9]{4}-[a-z2-9]{4}-[a-z2-9]{4}$/);
+
+    const first = await auth.login({ usuario: 'rui', senha: senhaTemporaria }, IP);
+    expect(first.trocarSenha).toBe(true);
+    const rui = (await auth.session(first.token))!;
+    expect(rui.trocarSenha).toBe(true);
+    expect(await code(() => auth.firstPassword(rui, senhaTemporaria, IP))).toBe('SENHA_FRACA');
+    expect(await code(() => auth.firstPassword(rui, 'rui corretor 2026 x', IP))).toBe('SENHA_FRACA');
+    await auth.firstPassword(rui, 'janela verde café 42', IP);
+    expect((await auth.session(first.token))!.trocarSenha).toBe(false);
+    // a temporária não vale mais; a nova vale
+    expect(await code(() => auth.login({ usuario: 'rui', senha: senhaTemporaria }, IP))).toBe('CREDENCIAIS');
+    expect(await code(() => auth.login({ usuario: 'rui', senha: 'janela verde café 42' }, IP))).toBe('OK');
+    // depois de criada, "senha inicial" não serve para trocar sem a atual
+    const again = (await auth.session(first.token))!;
+    expect(await code(() => auth.firstPassword(again, 'outra frase longa 77', IP))).toBe('PROIBIDO');
+  });
+
+  it('usuário e e-mail não se repetem; usuário com espaço é recusado', async () => {
+    const admin = await setupAdmin();
+    await addRui(admin, { email: 'rui@exemplo.com.br' });
+    expect(await code(() => addRui(admin))).toBe('EM_USO');
     expect(
       await code(() =>
-        auth.acceptInvite(
-          invite.token,
-          { nome: 'Outro', email: 'outro@exemplo.com.br', senha: 'janela verde café 43' },
+        auth.createUser(
+          admin,
+          { nome: 'Outro', usuario: 'outro', cargo: 'corretor', email: 'RUI@exemplo.com.br' },
           IP,
         ),
       ),
-    ).toBe('CONVITE_INVALIDO');
-    const list = await auth.listInvites(admin);
-    expect(list[0]!.situacao).toBe('usado');
-  });
-
-  it('convite vence, pode ser revogado e pode valer só para um e-mail', async () => {
-    const admin = await setupAdmin();
-    const expiring = await auth.createInvite(admin, { cargo: 'corretor', dias: 1 }, IP);
-    const revoked = await auth.createInvite(admin, { cargo: 'corretor', dias: 7 }, IP);
-    const bound = await auth.createInvite(
-      admin,
-      { email: 'bia@exemplo.com.br', cargo: 'corretor', dias: 7 },
-      IP,
-    );
-    await auth.revokeInvite(admin, revoked.id, IP);
-    expect(await auth.inviteInfo(revoked.token)).toBeNull();
-    const pessoa = { nome: 'Bia', email: 'bia@exemplo.com.br', senha: 'mesa redonda azul 7' };
+    ).toBe('EM_USO');
     expect(
-      await code(() => auth.acceptInvite(bound.token, { ...pessoa, email: 'outra@exemplo.com.br' }, IP)),
-    ).toBe('CONVITE_INVALIDO');
-    expect(await code(() => auth.acceptInvite(bound.token, pessoa, IP))).toBe('OK');
-    clock += 25 * 3600_000;
-    expect(await auth.inviteInfo(expiring.token)).toBeNull();
-  });
-
-  it('só administrador convida e vê a equipe', async () => {
-    const admin = await setupAdmin();
-    const invite = await auth.createInvite(admin, { cargo: 'corretor', dias: 3 }, IP);
-    const { token } = await auth.acceptInvite(
-      invite.token,
-      { nome: 'Rui', email: 'rui@exemplo.com.br', senha: 'janela verde café 42' },
+      await code(() => auth.createUser(admin, { nome: 'Ana', usuario: 'ana souza', cargo: 'corretor' }, IP)),
+    ).toBe('INVALIDO');
+    // quem tem e-mail cadastrado também entra por ele
+    const { senhaTemporaria } = await auth.resetPassword(
+      admin,
+      (await auth.listUsers(admin)).find((u) => u.usuario === 'rui')!.id,
       IP,
     );
-    const rui = (await auth.session(token))!;
-    expect(await code(() => auth.createInvite(rui, { cargo: 'admin', dias: 3 }, IP))).toBe('PROIBIDO');
+    expect(await code(() => auth.login({ usuario: 'rui@exemplo.com.br', senha: senhaTemporaria }, IP))).toBe(
+      'OK',
+    );
+  });
+
+  it('esqueceu a senha: o administrador gera outra e as sessões da pessoa caem', async () => {
+    const admin = await setupAdmin();
+    const { senhaTemporaria } = await addRui(admin);
+    const s1 = await auth.login({ usuario: 'rui', senha: senhaTemporaria }, IP);
+    await auth.firstPassword((await auth.session(s1.token))!, 'janela verde café 42', IP);
+    const ruiId = (await auth.session(s1.token))!.id;
+
+    const reset = await auth.resetPassword(admin, ruiId, IP);
+    expect(await auth.session(s1.token)).toBeNull();
+    expect(await code(() => auth.login({ usuario: 'rui', senha: 'janela verde café 42' }, IP))).toBe(
+      'CREDENCIAIS',
+    );
+    const s2 = await auth.login({ usuario: 'rui', senha: reset.senhaTemporaria }, IP);
+    expect(s2.trocarSenha).toBe(true);
+    expect(await code(() => auth.resetPassword(admin, admin.id, IP))).toBe('PROIBIDO');
+  });
+
+  it('perdeu o celular: o administrador remove as duas etapas', async () => {
+    const admin = await setupAdmin();
+    const { senhaTemporaria } = await addRui(admin);
+    const s = await auth.login({ usuario: 'rui', senha: senhaTemporaria }, IP);
+    let rui = (await auth.session(s.token))!;
+    await auth.firstPassword(rui, 'janela verde café 42', IP);
+    rui = (await auth.session(s.token))!;
+    const { secret } = await auth.totpStart(rui);
+    await auth.totpConfirm(rui, totpAt(secret, counterAt(clock)), IP);
+    expect(await code(() => auth.login({ usuario: 'rui', senha: 'janela verde café 42' }, IP))).toBe(
+      'SEGUNDO_FATOR',
+    );
+    await auth.resetTwoFactor(admin, rui.id, IP);
+    expect(await code(() => auth.login({ usuario: 'rui', senha: 'janela verde café 42' }, IP))).toBe('OK');
+  });
+
+  it('só administrador cadastra, redefine e vê a equipe', async () => {
+    const admin = await setupAdmin();
+    const { senhaTemporaria } = await addRui(admin);
+    const s = await auth.login({ usuario: 'rui', senha: senhaTemporaria }, IP);
+    await auth.firstPassword((await auth.session(s.token))!, 'janela verde café 42', IP);
+    const rui = (await auth.session(s.token))!;
+    expect(await code(() => auth.createUser(rui, { nome: 'X', usuario: 'xavier', cargo: 'admin' }, IP))).toBe(
+      'PROIBIDO',
+    );
+    expect(await code(() => auth.resetPassword(rui, admin.id, IP))).toBe('PROIBIDO');
+    expect(await code(() => auth.resetTwoFactor(rui, admin.id, IP))).toBe('PROIBIDO');
     expect(await code(() => auth.listUsers(rui))).toBe('PROIBIDO');
-    expect((await auth.listUsers(admin)).map((u) => u.nome)).toEqual(['Paula Gestora', 'Rui']);
+    expect((await auth.listUsers(admin)).map((u) => [u.nome, u.aguardandoPrimeiroAcesso])).toEqual([
+      ['Paula Gestora', false],
+      ['Rui Corretor', false],
+    ]);
   });
 
   it('desativar encerra as sessões na hora e impede novo login; reativar devolve o acesso', async () => {
     const admin = await setupAdmin();
-    const invite = await auth.createInvite(admin, { cargo: 'corretor', dias: 3 }, IP);
-    const { token } = await auth.acceptInvite(
-      invite.token,
-      { nome: 'Rui', email: 'rui@exemplo.com.br', senha: 'janela verde café 42' },
-      IP,
-    );
+    const { senhaTemporaria } = await addRui(admin);
+    const { token } = await auth.login({ usuario: 'rui', senha: senhaTemporaria }, IP);
     const rui = (await auth.session(token))!;
     await auth.setActive(admin, rui.id, false, IP);
     expect(await auth.session(token)).toBeNull();
-    expect(
-      await code(() => auth.login({ email: 'rui@exemplo.com.br', senha: 'janela verde café 42' }, IP)),
-    ).toBe('CREDENCIAIS');
+    expect(await code(() => auth.login({ usuario: 'rui', senha: senhaTemporaria }, IP))).toBe('CREDENCIAIS');
     await auth.setActive(admin, rui.id, true, IP);
-    expect(
-      await code(() => auth.login({ email: 'rui@exemplo.com.br', senha: 'janela verde café 42' }, IP)),
-    ).toBe('OK');
+    expect(await code(() => auth.login({ usuario: 'rui', senha: senhaTemporaria }, IP))).toBe('OK');
   });
 
   it('não dá para desativar a si mesmo nem o último administrador', async () => {
@@ -252,9 +293,13 @@ describe('convites e equipe (PLT-06)', () => {
 
   it('trocar a senha derruba as outras sessões e mantém esta', async () => {
     await setupAdmin();
-    const a = await auth.login({ email: ADMIN.email, senha: ADMIN.senha }, IP);
-    const b = await auth.login({ email: ADMIN.email, senha: ADMIN.senha }, IP);
-    await auth.changePassword((await auth.session(a.token))!, ADMIN.senha, 'nova frase bem longa 99', IP);
+    const a = await auth.login({ usuario: ADMIN.usuario, senha: ADMIN.senha }, IP);
+    const b = await auth.login({ usuario: ADMIN.usuario, senha: ADMIN.senha }, IP);
+    const me = (await auth.session(a.token))!;
+    expect(await code(() => auth.changePassword(me, 'errada', 'nova frase bem longa 99', IP))).toBe(
+      'CREDENCIAIS',
+    );
+    await auth.changePassword(me, ADMIN.senha, 'nova frase bem longa 99', IP);
     expect(await auth.session(a.token)).not.toBeNull();
     expect(await auth.session(b.token)).toBeNull();
   });
@@ -268,7 +313,7 @@ describe('isolamento e trilha de auditoria', () => {
         `INSERT INTO empresas (nome) VALUES ('Outra') RETURNING id`,
       );
       await q.query(
-        `INSERT INTO usuarios (empresa_id, nome, email, senha_hash) VALUES ($1, 'Intruso', 'x@outra.com', 'x')`,
+        `INSERT INTO usuarios (empresa_id, nome, usuario, senha_hash) VALUES ($1, 'Intruso', 'intruso', 'x')`,
         [rows[0]!.id],
       );
     });
@@ -279,14 +324,23 @@ describe('isolamento e trilha de auditoria', () => {
     expect((await auth.listUsers(admin)).map((u) => u.nome)).toEqual(['Paula Gestora']);
   });
 
-  it('registra login, convite e desativação; o app não consegue apagar a trilha', async () => {
+  it('registra login, cadastro e redefinição; o app não consegue apagar a trilha', async () => {
     const admin = await setupAdmin();
-    await code(() => auth.login({ email: ADMIN.email, senha: 'errada' }, IP));
-    await auth.createInvite(admin, { cargo: 'corretor', dias: 1 }, IP);
+    await code(() => auth.login({ usuario: ADMIN.usuario, senha: 'errada' }, IP));
+    const rui = await auth.createUser(admin, { nome: 'Rui', usuario: 'rui', cargo: 'corretor' }, IP);
+    await auth.resetPassword(admin, rui.id, IP);
     const { rows } = await db.forCompany(admin.empresaId, (q) =>
       q.query<{ acao: string }>('SELECT acao FROM auditoria ORDER BY id'),
     );
-    expect(rows.map((r) => r.acao)).toEqual(['instalacao.configurada', 'login.falhou', 'convite.criado']);
+    expect(rows.map((r) => r.acao)).toEqual([
+      'instalacao.configurada',
+      'login.falhou',
+      'pessoa.cadastrada',
+      'senha.redefinida_pelo_admin',
+    ]);
+    // a senha temporária nunca vai para a trilha
+    const { rows: all } = await db.asOwner.query<{ d: string }>(`SELECT detalhes::text AS d FROM auditoria`);
+    expect(all.map((r) => r.d).join()).not.toMatch(/[a-z2-9]{4}-[a-z2-9]{4}-[a-z2-9]{4}/);
     await expect(db.forCompany(admin.empresaId, (q) => q.query('DELETE FROM auditoria'))).rejects.toThrow();
     await expect(
       db.forCompany(admin.empresaId, (q) => q.query(`UPDATE auditoria SET acao = 'x'`)),

@@ -1,5 +1,6 @@
 /**
- * Rotas do login: `/api/auth/<operação>` (PLT-05, PLT-06).
+ * Rotas do login: `/api/auth/<operação>` (PLT-05, PLT-06). Usuário e senha, como um webmail;
+ * o administrador cadastra as pessoas e o segundo fator é opcional.
  *
  * Tudo é POST com JSON do próprio site (a guarda de pedidos recusa outro site), menos `status`.
  * A sessão vai num cookie `__Host-` HttpOnly, Secure e SameSite=Strict: o JavaScript da página
@@ -8,7 +9,7 @@
 import type { IncomingMessage } from 'node:http';
 import { z, ZodError } from 'zod';
 import { sameSecret } from '../security/access-gate.js';
-import { AuthError, INVITE_ROLES, type AuthService, type SessionUser } from './service.js';
+import { AuthError, TEAM_ROLES, type AuthService, type SessionUser } from './service.js';
 
 export const SESSION_COOKIE = '__Host-inspetor_sessao';
 
@@ -36,38 +37,41 @@ export const CLEAR_COOKIE = `${SESSION_COOKIE}=; Path=/; HttpOnly; Secure; SameS
 
 const text = (max: number) => z.string().trim().min(1).max(max);
 const password = z.string().min(1).max(200);
-const token = z.string().min(20).max(200);
+const id = z.object({ id: z.string().uuid() });
 
 const schemas = {
   setup: z.object({
     empresa: text(120),
     nome: text(120),
-    email: text(254),
+    usuario: text(40),
     senha: password,
     codigo: z.string().max(200),
   }),
-  login: z.object({ email: text(254), senha: password, codigo: z.string().max(20).optional() }),
+  login: z.object({ usuario: text(254), senha: password, codigo: z.string().max(20).optional() }),
   senha: z.object({ atual: password, nova: password }),
+  'senha-inicial': z.object({ nova: password }),
   '2fa-confirmar': z.object({ codigo: z.string().max(20) }),
   '2fa-desativar': z.object({ senha: password }),
-  'convite-criar': z.object({
+  'equipe-criar': z.object({
+    nome: text(120),
+    usuario: text(40),
+    cargo: z.enum(TEAM_ROLES as [string, ...string[]]),
     email: z.string().trim().max(254).optional().or(z.literal('')),
-    cargo: z.enum(INVITE_ROLES as [string, ...string[]]),
-    dias: z.number().int().min(1).max(7),
   }),
-  'convite-revogar': z.object({ id: z.string().uuid() }),
-  'convite-info': z.object({ token }),
-  'convite-aceitar': z.object({ token, nome: text(120), email: text(254), senha: password }),
+  'equipe-senha': id,
+  'equipe-2fa': id,
   'equipe-ativo': z.object({ id: z.string().uuid(), ativo: z.boolean() }),
 } as const;
 
 const publicUser = (u: SessionUser) => ({
   id: u.id,
   nome: u.nome,
+  usuario: u.usuario,
   email: u.email,
   cargo: u.cargo,
   empresa: u.empresaNome,
   segundoFator: u.segundoFator,
+  trocarSenha: u.trocarSenha,
 });
 
 const ok = (data: unknown, extra: Partial<AuthResult> = {}): AuthResult => ({
@@ -92,8 +96,7 @@ const STATUS: Record<AuthError['code'], number> = {
   BLOQUEADO: 429,
   SENHA_FRACA: 400,
   JA_CONFIGURADO: 409,
-  CONVITE_INVALIDO: 410,
-  EMAIL_EM_USO: 409,
+  EM_USO: 409,
   PROIBIDO: 403,
   NAO_ENCONTRADO: 404,
   INVALIDO: 400,
@@ -135,16 +138,6 @@ export async function handleAuthRequest(auth: AuthService, req: AuthRequest): Pr
       }
       case 'login':
         return login((await auth.login(schemas.login.parse(body), ip)).token);
-      case 'convite-info': {
-        const info = await auth.inviteInfo(schemas['convite-info'].parse(body).token);
-        return info
-          ? ok(info)
-          : fail(410, 'CONVITE_INVALIDO', 'Convite inválido, usado ou vencido. Peça um novo.');
-      }
-      case 'convite-aceitar': {
-        const { token, ...input } = schemas['convite-aceitar'].parse(body);
-        return login((await auth.acceptInvite(token, input, ip)).token);
-      }
     }
 
     // Daqui em diante, só com sessão.
@@ -155,6 +148,13 @@ export async function handleAuthRequest(auth: AuthService, req: AuthRequest): Pr
       case 'logout':
         await auth.logout(user, ip);
         return ok({ saiu: true }, { cookie: CLEAR_COOKIE });
+      case 'senha-inicial':
+        await auth.firstPassword(user, schemas['senha-inicial'].parse(body).nova, ip);
+        return ok({ trocada: true });
+    }
+    // Com senha temporária, nada além de criar a própria senha ou sair.
+    if (user.trocarSenha) return fail(403, 'TROCAR_SENHA', 'Crie a sua senha antes de continuar.');
+    switch (op) {
       case 'senha': {
         const { atual, nova } = schemas.senha.parse(body);
         await auth.changePassword(user, atual, nova, ip);
@@ -167,20 +167,26 @@ export async function handleAuthRequest(auth: AuthService, req: AuthRequest): Pr
       case '2fa-desativar':
         await auth.totpDisable(user, schemas['2fa-desativar'].parse(body).senha, ip);
         return ok({ desativado: true });
-      case 'convite-criar': {
-        const input = schemas['convite-criar'].parse(body);
-        const invite = await auth.createInvite(
-          user,
-          { email: input.email || undefined, cargo: input.cargo as 'admin' | 'corretor', dias: input.dias },
-          ip,
+      case 'equipe-criar': {
+        const input = schemas['equipe-criar'].parse(body);
+        return ok(
+          await auth.createUser(
+            user,
+            {
+              nome: input.nome,
+              usuario: input.usuario,
+              cargo: input.cargo as 'admin' | 'corretor',
+              email: input.email || undefined,
+            },
+            ip,
+          ),
         );
-        return ok(invite);
       }
-      case 'convites':
-        return ok(await auth.listInvites(user));
-      case 'convite-revogar':
-        await auth.revokeInvite(user, schemas['convite-revogar'].parse(body).id, ip);
-        return ok({ revogado: true });
+      case 'equipe-senha':
+        return ok(await auth.resetPassword(user, schemas['equipe-senha'].parse(body).id, ip));
+      case 'equipe-2fa':
+        await auth.resetTwoFactor(user, schemas['equipe-2fa'].parse(body).id, ip);
+        return ok({ removido: true });
       case 'equipe':
         return ok(await auth.listUsers(user));
       case 'equipe-ativo': {
