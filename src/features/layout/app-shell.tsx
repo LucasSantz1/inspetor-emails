@@ -1,9 +1,10 @@
 import { useState, type ReactNode } from 'react';
-import { MenuIcon } from 'lucide-react';
+import { MenuIcon, SettingsIcon } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import { Sheet, SheetContent, SheetDescription, SheetTitle } from '@/components/ui/sheet';
 import { FolderSidebar } from '@/features/folders/folder-sidebar';
 import { BrandMark } from '@/features/theme/brand-mark';
+import { useSettingsStore } from '@/state/settings-store';
 
 /** Layout principal: barra lateral fixa no desktop, gaveta no celular. */
 export function AppShell({ children }: { children: ReactNode }) {
@@ -26,6 +27,15 @@ export function AppShell({ children }: { children: ReactNode }) {
             <MenuIcon />
           </Button>
           <BrandMark compact />
+          <Button
+            variant="ghost"
+            size="icon"
+            className="ml-auto"
+            aria-label="Configurações"
+            onClick={() => useSettingsStore.getState().openSettings()}
+          >
+            <SettingsIcon />
+          </Button>
         </header>
         <main className="min-h-0 flex-1 overflow-y-auto">{children}</main>
       </div>

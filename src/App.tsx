@@ -9,11 +9,9 @@ import { DropOverlay } from '@/features/import/drop-overlay';
 import { FilePickersProvider } from '@/features/import/file-pickers';
 import { ImportProgress } from '@/features/import/import-progress';
 import { Welcome } from '@/features/import/welcome';
-import { IntegrationsDialog } from '@/features/integrations/integrations-dialog';
 import { PropertySearchSheet } from '@/features/integrations/property-search-sheet';
 import { AppShell } from '@/features/layout/app-shell';
 import { useHashRoute } from '@/features/layout/use-hash-route';
-import { AppearanceDialog } from '@/features/theme/appearance-dialog';
 import { useApplyAppearance } from '@/features/theme/use-appearance';
 import { useApplyTheme } from '@/features/theme/use-theme';
 import { useAccountsStore } from '@/state/accounts-store';
@@ -21,10 +19,9 @@ import { useFoldersStore } from '@/state/folders-store';
 import { useIntegrationsStore } from '@/state/integrations-store';
 import { useSecurityStore } from '@/state/security-store';
 import { LockScreen } from '@/features/security/lock-screen';
-import { SecurityCenter } from '@/features/security/security-center';
 import { useAutoLock } from '@/features/security/use-auto-lock';
+import { SettingsDialog } from '@/features/settings/settings-dialog';
 import { AuthScreen, FirstPasswordScreen, OtherUserScreen } from '@/features/auth/auth-screen';
-import { ProfileDialog, TeamDialog } from '@/features/auth/account-dialogs';
 import { useAuthStore } from '@/state/auth-store';
 
 export function App() {
@@ -89,12 +86,8 @@ export function App() {
         <AccountDialog />
         <AccessCodeDialog />
         <ComposeDialog />
-        <AppearanceDialog />
-        <IntegrationsDialog />
         <PropertySearchSheet />
-        <SecurityCenter />
-        <ProfileDialog />
-        <TeamDialog />
+        <SettingsDialog />
         <ImportProgress />
         <Toaster position="bottom-right" richColors closeButton />
       </FilePickersProvider>

@@ -35,6 +35,7 @@ um critério medido.
 
 - [x] Login individual com segundo fator e sessão em cookie seguro (PLT-05, SEC-08), convites e desativação (PLT-06), assinatura com a logo (PRD-10) — Sprint 5, versão 0.13.0 ([docs/login-da-equipe.md](docs/login-da-equipe.md))
 - [x] Acesso simples como webmail: usuário e senha, cadastro pelo administrador com senha temporária, duas etapas opcional — versão 0.14.0 ([ADR-0012](docs/adr/0012-acesso-simples.md))
+- [x] Configurações num lugar só (engrenagem com seções), versão 0.15.0
 
 Login individual com MFA e sessão em cookie seguro (SEC-08), bloqueio de força bruta compartilhado no Redis (SEC-09), política do administrador que exige o cofre (SEC-10),
 login e banco (PostgreSQL, veja `docs/banco-de-dados.md`), cargos e trilha de auditoria, cofre de senhas, e-mails em tempo real

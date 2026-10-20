@@ -6,7 +6,7 @@ import { wipeBrowserData } from '@/services/security/wipe';
 import { IndexedDbFolderRepository, vaultRepository, type MailAccount } from '@/storage';
 import { useSecurityStore } from '@/state/security-store';
 import { LockScreen } from './lock-screen';
-import { SecurityCenter } from './security-center';
+import { SettingsDialog } from '@/features/settings/settings-dialog';
 import { useAutoLock } from './use-auto-lock';
 
 (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
@@ -103,7 +103,7 @@ describe('central de segurança · tela', () => {
 
   it('ativa o cofre pela tela e depois desbloqueia pela tela de bloqueio', async () => {
     await act(async () => useSecurityStore.getState().init());
-    await act(async () => root.render(<SecurityCenter />));
+    await act(async () => root.render(<SettingsDialog />));
     await act(async () => useSecurityStore.getState().openCenter());
     expect(document.body.textContent).toContain('Dados do navegador sem senha');
 

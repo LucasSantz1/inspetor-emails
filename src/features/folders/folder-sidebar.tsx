@@ -1,24 +1,14 @@
-import { UserBar } from '@/features/auth/user-bar';
 import { useMemo, useState } from 'react';
 import { toast } from 'sonner';
-import {
-  FolderOpenIcon,
-  LockIcon,
-  PaletteIcon,
-  ShieldCheckIcon,
-  PenSquareIcon,
-  PlugIcon,
-  PlusIcon,
-  SearchIcon,
-} from 'lucide-react';
+import { FolderOpenIcon, LockIcon, PenSquareIcon, PlusIcon, SearchIcon, SettingsIcon } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import { ScrollArea } from '@/components/ui/scroll-area';
 import { Skeleton } from '@/components/ui/skeleton';
 import { AccountsSection } from '@/features/accounts/accounts-section';
 import { BrandMark } from '@/features/theme/brand-mark';
-import { ThemeMenu } from '@/features/theme/theme-menu';
-import { useAppearanceStore } from '@/state/appearance-store';
-import { useIntegrationsStore } from '@/state/integrations-store';
+import { useSecurityAlerts } from '@/features/security/use-security-checks';
+import { useAuthStore } from '@/state/auth-store';
+import { useSettingsStore } from '@/state/settings-store';
 import { useSecurityStore } from '@/state/security-store';
 import { useAccountsStore } from '@/state/accounts-store';
 import { recencyGroup, type RecencyGroup } from '@/lib/format';
@@ -28,9 +18,6 @@ import { useViewStore } from '@/state/view-store';
 import type { Folder } from '@/storage';
 import { DeleteFolderDialog } from './delete-folder-dialog';
 import { FolderListItem } from './folder-list-item';
-
-/** Link do código-fonte exibido no app (exigido pela AGPL-3.0 para quem oferece o app na rede). */
-const SOURCE_URL: string | undefined = import.meta.env.VITE_SOURCE_URL || undefined;
 
 const GROUP_ORDER: RecencyGroup[] = [
   'Fixadas',
@@ -59,7 +46,6 @@ export function FolderSidebar({ onNavigate }: { onNavigate?: () => void }) {
   const [toDelete, setToDelete] = useState<Folder | null>(null);
 
   const hasAccounts = useAccountsStore((s) => s.accounts.length > 0);
-  const vaultOn = useSecurityStore((s) => !!s.vault?.enabled);
   const openComposer = useAccountsStore((s) => s.openComposer);
 
   const grouped = useMemo(() => {
@@ -152,51 +138,7 @@ export function FolderSidebar({ onNavigate }: { onNavigate?: () => void }) {
         )}
       </ScrollArea>
 
-      <UserBar />
-      <div className="border-sidebar-border flex items-center gap-2 border-t px-4 py-3">
-        <LockIcon className="text-muted-foreground size-3.5 shrink-0" />
-        <div className="text-muted-foreground min-w-0 flex-1 text-xs leading-snug">
-          <p>{vaultOn ? 'Cifrado neste navegador.' : 'Salvo só neste navegador.'}</p>
-          {SOURCE_URL && (
-            <a
-              className="hover:text-foreground underline-offset-2 hover:underline"
-              href={SOURCE_URL}
-              target="_blank"
-              rel="noreferrer"
-            >
-              Código aberto (AGPL-3.0)
-            </a>
-          )}
-        </div>
-        <Button
-          variant="ghost"
-          size="icon-sm"
-          aria-label="Central de segurança"
-          title="Central de segurança"
-          onClick={() => useSecurityStore.getState().openCenter()}
-        >
-          <ShieldCheckIcon />
-        </Button>
-        <Button
-          variant="ghost"
-          size="icon-sm"
-          aria-label="Integrações com CRM"
-          title="Integrações com CRM"
-          onClick={() => useIntegrationsStore.getState().openDialog()}
-        >
-          <PlugIcon />
-        </Button>
-        <Button
-          variant="ghost"
-          size="icon-sm"
-          aria-label="Temas e logo da empresa"
-          title="Temas e logo da empresa"
-          onClick={() => useAppearanceStore.getState().openDialog('temas')}
-        >
-          <PaletteIcon />
-        </Button>
-        <ThemeMenu />
-      </div>
+      <SidebarFooter onNavigate={onNavigate} />
 
       <DeleteFolderDialog
         folder={toDelete}
@@ -207,6 +149,71 @@ export function FolderSidebar({ onNavigate }: { onNavigate?: () => void }) {
           toast.success(`Pasta “${f.title}” excluída`);
         }}
       />
+    </div>
+  );
+}
+
+/** Rodapé da barra lateral: quem está usando e a engrenagem com todas as configurações. */
+function SidebarFooter({ onNavigate }: { onNavigate?: () => void }) {
+  const user = useAuthStore((s) => s.user);
+  const vaultOn = useSecurityStore((s) => !!s.vault?.enabled);
+  const openSettings = useSettingsStore((s) => s.openSettings);
+  const alerts = useSecurityAlerts();
+  const open = (section?: Parameters<typeof openSettings>[0]) => {
+    onNavigate?.();
+    openSettings(section);
+  };
+  return (
+    <div className="border-sidebar-border flex items-center gap-1 border-t px-2 py-2">
+      <button
+        type="button"
+        onClick={() => open(user ? 'conta' : 'sobre')}
+        className="hover:bg-sidebar-accent/70 focus-visible:ring-ring flex min-w-0 flex-1 items-center gap-2 rounded-md p-1.5 text-left outline-none focus-visible:ring-2"
+        title={user ? 'Minha conta' : 'Sobre os seus dados'}
+      >
+        {user ? (
+          <span
+            className="bg-primary text-primary-foreground flex size-7 shrink-0 items-center justify-center rounded-full text-xs font-semibold"
+            aria-hidden
+          >
+            {user.nome.trim().charAt(0).toUpperCase()}
+          </span>
+        ) : (
+          <LockIcon className="text-muted-foreground mx-1.5 size-3.5 shrink-0" aria-hidden />
+        )}
+        <span className="min-w-0 flex-1 text-xs leading-snug">
+          {user ? (
+            <>
+              <span className="block truncate font-medium">{user.nome}</span>
+              <span className="text-muted-foreground block truncate">{user.empresa}</span>
+            </>
+          ) : (
+            <span className="text-muted-foreground">
+              {vaultOn ? 'Cifrado neste navegador.' : 'Salvo só neste navegador.'}
+            </span>
+          )}
+        </span>
+      </button>
+      <Button
+        variant="ghost"
+        size="icon"
+        className="relative shrink-0"
+        aria-label={
+          alerts
+            ? `Configurações (${alerts} ${alerts === 1 ? 'aviso' : 'avisos'} de segurança)`
+            : 'Configurações'
+        }
+        title="Configurações"
+        onClick={() => open()}
+      >
+        <SettingsIcon />
+        {alerts > 0 && (
+          <span
+            className="risk-suspeito absolute top-1.5 right-1.5 size-2 rounded-full bg-(--c)"
+            aria-hidden
+          />
+        )}
+      </Button>
     </div>
   );
 }

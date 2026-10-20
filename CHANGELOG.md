@@ -8,6 +8,29 @@ sem aviso.
 
 Próximos passos na [ROADMAP.md](ROADMAP.md) (R0 · Uso em casa).
 
+## [0.15.0] · 2026-10-20
+
+Configurações num lugar só, a pedido do dono do produto: antes elas estavam espalhadas em
+cinco janelas e quatro ícones no rodapé.
+
+### Mudado
+
+- **Engrenagem "Configurações"** no rodapé da barra lateral (e no topo, no celular) abre uma
+  janela com as seções à esquerda, agrupadas: **Você** (Minha conta, Contas de e-mail),
+  **Empresa** (Equipe, Aparência, Integrações), **Proteção** (Segurança) e **App** (Sobre). No
+  celular, primeiro a lista e depois a seção, com "voltar".
+- O rodapé fica com quem está usando (clique abre "Minha conta") e a engrenagem. Pontos de
+  segurança que pedem atenção aparecem como um ponto na engrenagem e um número ao lado de
+  "Segurança".
+- **Aparência** junta o modo claro/escuro/igual ao sistema (antes num menu à parte) com os temas
+  e o editor.
+- Nova seção **Contas de e-mail**: lista as contas, com editar (servidor, senha, assinatura),
+  conectar outra e desconectar.
+- Nova seção **Sobre**: versão, tipo de acesso, onde ficam os e-mails e a licença (AGPL-3.0)
+  com o link do código-fonte.
+- Os atalhos de outras telas (ex.: "Configurar CRM" no cartão do contato) abrem a seção certa.
+- "Equipe" só aparece para administradores; "Minha conta", só com o login da equipe.
+
 ## [0.14.0] · 2026-10-19
 
 Acesso simples, como um webmail. Ajuste do login da 0.13 a pedido do dono do produto.

@@ -5,6 +5,7 @@
 import { create } from 'zustand';
 import { authApi, type AuthUser } from '@/services/auth/auth-api';
 import { onSessionExpired } from '@/services/mail/api-client';
+import { useSettingsStore } from './settings-store';
 
 const LAST_USER_KEY = 'inspetor:ultimo-usuario';
 
@@ -18,17 +19,13 @@ interface AuthState {
   expired: boolean;
   /** Este navegador guarda dados de outra pessoa (precisa apagar antes de seguir). */
   otherUser: { id: string; nome: string } | null;
-  teamOpen: boolean;
-  profileOpen: boolean;
 
   init(): Promise<void>;
   refresh(): Promise<void>;
   logout(): Promise<void>;
   acceptLocalData(): void;
   openTeam(): void;
-  closeTeam(): void;
   openProfile(): void;
-  closeProfile(): void;
 }
 
 function readLastUser(): { id: string; nome: string } | null {
@@ -65,8 +62,6 @@ export const useAuthStore = create<AuthState>()((set, get) => {
     user: null,
     expired: false,
     otherUser: null,
-    teamOpen: false,
-    profileOpen: false,
 
     async init() {
       onSessionExpired(() => {
@@ -77,7 +72,8 @@ export const useAuthStore = create<AuthState>()((set, get) => {
     refresh: apply,
     async logout() {
       await authApi.logout().catch(() => {});
-      set({ user: null, expired: false, teamOpen: false, profileOpen: false });
+      useSettingsStore.getState().closeSettings();
+      set({ user: null, expired: false });
     },
     /** Depois de apagar os dados da outra pessoa, este navegador passa a ser da pessoa atual. */
     acceptLocalData() {
@@ -85,9 +81,7 @@ export const useAuthStore = create<AuthState>()((set, get) => {
       if (user) rememberUser(user);
       set({ otherUser: null });
     },
-    openTeam: () => set({ teamOpen: true }),
-    closeTeam: () => set({ teamOpen: false }),
-    openProfile: () => set({ profileOpen: true }),
-    closeProfile: () => set({ profileOpen: false }),
+    openTeam: () => useSettingsStore.getState().openSettings('equipe'),
+    openProfile: () => useSettingsStore.getState().openSettings('conta'),
   };
 });

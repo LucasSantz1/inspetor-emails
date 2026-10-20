@@ -12,7 +12,7 @@ acesso caindo na hora.
 1. Receba do administrador o endereço do site, o seu **usuário** e uma **senha temporária**.
 2. Entre com eles. Na primeira vez, o app pede para você **criar a sua senha** (pelo menos 12
    caracteres; dica: três ou quatro palavras que só você junta). A temporária deixa de valer.
-3. Opcional: em **Minha conta** (ícone de pessoa, embaixo à esquerda), ligue a **verificação em
+3. Opcional: em **Configurações → Minha conta** (engrenagem, embaixo à esquerda), ligue a **verificação em
    duas etapas**. Leia o QR Code com um aplicativo autenticador (Google ou Microsoft
    Authenticator, Authy) e guarde os oito códigos de recuperação.
 
@@ -24,7 +24,7 @@ verificação em duas etapas da sua conta e você liga de novo.
 
 ## Para o administrador
 
-Em **Equipe** (ícone de duas pessoas, embaixo à esquerda):
+Em **Configurações → Equipe** (engrenagem, embaixo à esquerda):
 
 - **Adicionar pessoa:** nome, usuário (o app sugere, ex.: `ana.souza`) e cargo. Aparecem o
   usuário e a senha temporária, uma vez só, com o botão **Copiar**. Passe por um canal de
@@ -61,7 +61,7 @@ pessoa entrar no mesmo navegador, o app pede para apagar os dados da anterior an
    sozinho ao subir (`npm run db:migrate` faz o mesmo à mão).
 3. Abra o site. Na tela **Configurar o Inspetor** (só aparece uma vez), crie o administrador
    informando o `APP_ACCESS_CODE` do `.env`: prova que é quem instalou.
-4. Cadastre a equipe em **Equipe**.
+4. Cadastre a equipe em **Configurações → Equipe**.
 
 O banco não publica porta para fora: só o app o acessa, pela rede interna do Docker.
 

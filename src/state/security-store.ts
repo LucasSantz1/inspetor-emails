@@ -1,4 +1,5 @@
 import { create } from 'zustand';
+import { useSettingsStore } from './settings-store';
 import { wipeBrowserData } from '@/services/security/wipe';
 import { vaultRepository, type StorageSummary, type VaultRepository, type VaultStatus } from '@/storage';
 
@@ -28,7 +29,6 @@ interface SecurityState {
   /** `null` enquanto confere o estado do cofre na abertura. */
   vault: VaultStatus | null;
   autoLockMinutes: number;
-  centerOpen: boolean;
   summary: StorageSummary | null;
 
   init(): Promise<void>;
@@ -52,7 +52,6 @@ export function createSecurityStore(
   return create<SecurityState>()((set, get) => ({
     vault: null,
     autoLockMinutes: readSettings().autoLockMinutes,
-    centerOpen: false,
     summary: null,
 
     async init() {
@@ -112,11 +111,12 @@ export function createSecurityStore(
       reload();
     },
 
+    /** Abre "Segurança" nas configurações. */
     openCenter: () => {
-      set({ centerOpen: true });
+      useSettingsStore.getState().openSettings('seguranca');
       void get().refreshSummary();
     },
-    closeCenter: () => set({ centerOpen: false }),
+    closeCenter: () => useSettingsStore.getState().closeSettings(),
   }));
 }
 

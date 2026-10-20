@@ -1,5 +1,5 @@
 /**
- * "Minha conta" (senha, verificação em duas etapas opcional, sair) e "Equipe" (cadastrar pessoas
+ * Seções "Minha conta" (senha, verificação em duas etapas opcional, sair) e "Equipe" (cadastrar pessoas
  * com senha temporária, gerar nova senha, desativar) — PLT-05, PLT-06.
  */
 import { useCallback, useEffect, useState } from 'react';
@@ -14,12 +14,10 @@ import {
   ShieldOffIcon,
   UserCheckIcon,
   UserPlusIcon,
-  UsersIcon,
   UserXIcon,
 } from 'lucide-react';
 import { toast } from 'sonner';
 import { Button } from '@/components/ui/button';
-import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from '@/components/ui/dialog';
 import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
 import {
@@ -270,36 +268,38 @@ function TwoFactor() {
   );
 }
 
-export function ProfileDialog() {
-  const open = useAuthStore((s) => s.profileOpen);
-  const close = useAuthStore((s) => s.closeProfile);
+/** Minha conta: trocar senha, verificação em duas etapas e sair. */
+export function ProfilePanel() {
   const user = useAuthStore((s) => s.user);
   const logout = useAuthStore((s) => s.logout);
   if (!user) return null;
   return (
-    <Dialog open={open} onOpenChange={(o) => !o && close()}>
-      <DialogContent className="max-h-[92vh] grid-cols-[minmax(0,1fr)] overflow-y-auto sm:max-w-xl">
-        <DialogHeader>
-          <DialogTitle>Minha conta</DialogTitle>
-          <DialogDescription>
-            {user.nome} · usuário <strong>{user.usuario}</strong> · {CARGO[user.cargo]} em {user.empresa}
-          </DialogDescription>
-        </DialogHeader>
-        <div className="space-y-6">
-          <Section title="Trocar senha">
-            <ChangePassword />
-          </Section>
-          <Section title="Verificação em duas etapas">
-            <TwoFactor />
-          </Section>
-          <div className="border-t pt-4">
-            <Button variant="outline" onClick={() => void logout()}>
-              <LogOutIcon /> Sair
-            </Button>
-          </div>
+    <div className="space-y-6">
+      <div className="flex items-center gap-3 rounded-md border p-3">
+        <span
+          className="bg-primary text-primary-foreground flex size-10 shrink-0 items-center justify-center rounded-full font-semibold"
+          aria-hidden
+        >
+          {user.nome.trim().charAt(0).toUpperCase()}
+        </span>
+        <div className="min-w-0 flex-1 text-sm">
+          <p className="font-medium">{user.nome}</p>
+          <p className="text-muted-foreground truncate">
+            usuário <strong className="font-mono">{user.usuario}</strong> · {CARGO[user.cargo]} em{' '}
+            {user.empresa}
+          </p>
         </div>
-      </DialogContent>
-    </Dialog>
+        <Button variant="outline" onClick={() => void logout()}>
+          <LogOutIcon /> Sair
+        </Button>
+      </div>
+      <Section title="Trocar senha">
+        <ChangePassword />
+      </Section>
+      <Section title="Verificação em duas etapas">
+        <TwoFactor />
+      </Section>
+    </div>
   );
 }
 
@@ -416,9 +416,8 @@ function status(m: TeamMember) {
   return parts.join(' · ');
 }
 
-export function TeamDialog() {
-  const open = useAuthStore((s) => s.teamOpen);
-  const close = useAuthStore((s) => s.closeTeam);
+/** Equipe: cadastrar pessoas, gerar nova senha, desligar duas etapas, desativar. */
+export function TeamPanel() {
   const me = useAuthStore((s) => s.user);
   const [team, setTeam] = useState<TeamMember[] | null>(null);
   const [shown, setShown] = useState<{ nome: string; access: TemporaryAccess } | null>(null);
@@ -432,9 +431,8 @@ export function TeamDialog() {
   }, []);
 
   useEffect(() => {
-    if (open) void load();
-    else setShown(null);
-  }, [open, load]);
+    void load();
+  }, [load]);
 
   const act = async (fn: () => Promise<unknown>, done?: string) => {
     try {
@@ -448,101 +446,89 @@ export function TeamDialog() {
 
   if (!me || me.cargo !== 'admin') return null;
   return (
-    <Dialog open={open} onOpenChange={(o) => !o && close()}>
-      <DialogContent className="max-h-[92vh] grid-cols-[minmax(0,1fr)] overflow-y-auto sm:max-w-3xl">
-        <DialogHeader>
-          <DialogTitle className="flex items-center gap-2">
-            <UsersIcon className="size-5" aria-hidden /> Equipe
-          </DialogTitle>
-          <DialogDescription>
-            Quem entra no Inspetor de {me.empresa}. Cada pessoa recebe um usuário e uma senha temporária.
-          </DialogDescription>
-        </DialogHeader>
-        <div className="space-y-6">
-          <Section title="Adicionar pessoa">
-            <AddPerson
-              onAdded={(nome, access) => {
-                setShown({ nome, access });
-                void load();
-              }}
-            />
-            {shown && <AccessCard nome={shown.nome} access={shown.access} onClose={() => setShown(null)} />}
-          </Section>
-          <Section title="Pessoas">
-            {!team ? (
-              <Loader2Icon className="text-muted-foreground animate-spin" />
-            ) : (
-              <ul className="divide-y rounded-md border">
-                {team.map((m) => (
-                  <li
-                    key={m.id}
-                    className={cn('flex items-center gap-3 px-3 py-2 text-sm', !m.ativo && 'opacity-60')}
-                  >
-                    <div className="min-w-0 flex-1">
-                      <p className="font-medium">
-                        {m.nome}{' '}
-                        {m.id === me.id && <span className="text-muted-foreground font-normal">(você)</span>}
-                      </p>
-                      <p className="text-muted-foreground truncate text-xs">
-                        <span className="font-mono">{m.usuario}</span> · {CARGO[m.cargo]} · {status(m)}
-                      </p>
-                    </div>
-                    {m.id !== me.id && (
-                      <DropdownMenu>
-                        <DropdownMenuTrigger asChild>
-                          <Button variant="ghost" size="icon-sm" aria-label={`Ações para ${m.nome}`}>
-                            <MoreHorizontalIcon />
-                          </Button>
-                        </DropdownMenuTrigger>
-                        <DropdownMenuContent align="end">
-                          {m.ativo && (
-                            <DropdownMenuItem
-                              onSelect={() =>
-                                void act(async () => {
-                                  const access = await authApi.resetPassword(m.id);
-                                  setShown({ nome: m.nome, access });
-                                })
-                              }
-                            >
-                              <KeyRoundIcon /> Gerar nova senha
-                            </DropdownMenuItem>
-                          )}
-                          {m.ativo && m.segundoFator && (
-                            <DropdownMenuItem
-                              onSelect={() =>
-                                void act(
-                                  () => authApi.resetTwoFactor(m.id),
-                                  `Verificação em duas etapas de ${m.nome} desligada.`,
-                                )
-                              }
-                            >
-                              <ShieldOffIcon /> Desligar duas etapas (perdeu o celular)
-                            </DropdownMenuItem>
-                          )}
-                          {m.ativo && <DropdownMenuSeparator />}
-                          <DropdownMenuItem
-                            variant={m.ativo ? 'destructive' : undefined}
-                            onSelect={() =>
-                              void act(
-                                () => authApi.setActive(m.id, !m.ativo),
-                                m.ativo
-                                  ? `${m.nome} desativado. O acesso foi encerrado na hora.`
-                                  : `${m.nome} reativado.`,
-                              )
-                            }
-                          >
-                            {m.ativo ? <UserXIcon /> : <UserCheckIcon />} {m.ativo ? 'Desativar' : 'Reativar'}
-                          </DropdownMenuItem>
-                        </DropdownMenuContent>
-                      </DropdownMenu>
-                    )}
-                  </li>
-                ))}
-              </ul>
-            )}
-          </Section>
-        </div>
-      </DialogContent>
-    </Dialog>
+    <div className="space-y-6">
+      <Section title="Adicionar pessoa">
+        <AddPerson
+          onAdded={(nome, access) => {
+            setShown({ nome, access });
+            void load();
+          }}
+        />
+        {shown && <AccessCard nome={shown.nome} access={shown.access} onClose={() => setShown(null)} />}
+      </Section>
+      <Section title="Pessoas">
+        {!team ? (
+          <Loader2Icon className="text-muted-foreground animate-spin" />
+        ) : (
+          <ul className="divide-y rounded-md border">
+            {team.map((m) => (
+              <li
+                key={m.id}
+                className={cn('flex items-center gap-3 px-3 py-2 text-sm', !m.ativo && 'opacity-60')}
+              >
+                <div className="min-w-0 flex-1">
+                  <p className="font-medium">
+                    {m.nome}{' '}
+                    {m.id === me.id && <span className="text-muted-foreground font-normal">(você)</span>}
+                  </p>
+                  <p className="text-muted-foreground truncate text-xs">
+                    <span className="font-mono">{m.usuario}</span> · {CARGO[m.cargo]} · {status(m)}
+                  </p>
+                </div>
+                {m.id !== me.id && (
+                  <DropdownMenu>
+                    <DropdownMenuTrigger asChild>
+                      <Button variant="ghost" size="icon-sm" aria-label={`Ações para ${m.nome}`}>
+                        <MoreHorizontalIcon />
+                      </Button>
+                    </DropdownMenuTrigger>
+                    <DropdownMenuContent align="end">
+                      {m.ativo && (
+                        <DropdownMenuItem
+                          onSelect={() =>
+                            void act(async () => {
+                              const access = await authApi.resetPassword(m.id);
+                              setShown({ nome: m.nome, access });
+                            })
+                          }
+                        >
+                          <KeyRoundIcon /> Gerar nova senha
+                        </DropdownMenuItem>
+                      )}
+                      {m.ativo && m.segundoFator && (
+                        <DropdownMenuItem
+                          onSelect={() =>
+                            void act(
+                              () => authApi.resetTwoFactor(m.id),
+                              `Verificação em duas etapas de ${m.nome} desligada.`,
+                            )
+                          }
+                        >
+                          <ShieldOffIcon /> Desligar duas etapas (perdeu o celular)
+                        </DropdownMenuItem>
+                      )}
+                      {m.ativo && <DropdownMenuSeparator />}
+                      <DropdownMenuItem
+                        variant={m.ativo ? 'destructive' : undefined}
+                        onSelect={() =>
+                          void act(
+                            () => authApi.setActive(m.id, !m.ativo),
+                            m.ativo
+                              ? `${m.nome} desativado. O acesso foi encerrado na hora.`
+                              : `${m.nome} reativado.`,
+                          )
+                        }
+                      >
+                        {m.ativo ? <UserXIcon /> : <UserCheckIcon />} {m.ativo ? 'Desativar' : 'Reativar'}
+                      </DropdownMenuItem>
+                    </DropdownMenuContent>
+                  </DropdownMenu>
+                )}
+              </li>
+            ))}
+          </ul>
+        )}
+      </Section>
+    </div>
   );
 }

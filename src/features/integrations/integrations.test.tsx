@@ -3,7 +3,8 @@ import { createRoot, type Root } from 'react-dom/client';
 import { inspectedFrom } from '@/test/fixtures';
 import { useIntegrationsStore } from '@/state/integrations-store';
 import { CrmContactCard } from './crm-contact-card';
-import { IntegrationsDialog } from './integrations-dialog';
+import { SettingsDialog } from '@/features/settings/settings-dialog';
+import { useSettingsStore } from '@/state/settings-store';
 
 (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
 
@@ -32,7 +33,8 @@ afterEach(async () => {
   vi.unstubAllGlobals();
   for (const i of useIntegrationsStore.getState().integrations)
     await useIntegrationsStore.getState().remove(i.id);
-  useIntegrationsStore.setState({ dialogOpen: false, selection: null, propertyTarget: null });
+  useIntegrationsStore.setState({ selection: null, propertyTarget: null });
+  useSettingsStore.setState({ section: null, showMenu: false });
 });
 
 function api(handler: (path: string, body: Record<string, unknown>) => unknown) {
@@ -53,7 +55,7 @@ describe('tela de integrações', () => {
       ok: true,
       data: { capabilities: ['properties'], message: '3 imóveis encontrados no XML.' },
     }));
-    await act(async () => root.render(<IntegrationsDialog />));
+    await act(async () => root.render(<SettingsDialog />));
     await act(async () => useIntegrationsStore.getState().openDialog());
 
     const text = document.body.textContent ?? '';
@@ -95,7 +97,7 @@ describe('tela de integrações', () => {
 
   it('mostra o erro do teste em português', async () => {
     api(() => ({ ok: false, error: { code: 'AUTH_FAILED', message: 'O Vista recusou a chave da API.' } }));
-    await act(async () => root.render(<IntegrationsDialog />));
+    await act(async () => root.render(<SettingsDialog />));
     await act(async () => useIntegrationsStore.getState().openDialog({ kind: 'new', provider: 'vista' }));
     await act(async () =>
       type(document.getElementById('crm-field-host') as HTMLInputElement, 'https://x-rest.vistahost.com.br'),

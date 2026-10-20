@@ -13,7 +13,6 @@ import {
 } from 'lucide-react';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
-import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from '@/components/ui/dialog';
 import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
 import { Textarea } from '@/components/ui/textarea';
@@ -446,9 +445,9 @@ function EmptyState() {
   );
 }
 
-/** Janela “Integrações”: catálogo de CRMs, configuração e teste de cada conexão. */
-export function IntegrationsDialog() {
-  const { dialogOpen, closeDialog, selection, integrations } = useIntegrationsStore();
+/** Integrações: catálogo de CRMs, configuração e teste de cada conexão. */
+export function IntegrationsPanel() {
+  const { selection, integrations } = useIntegrationsStore();
   const [query, setQuery] = useState('');
 
   const current = useMemo(() => {
@@ -463,33 +462,21 @@ export function IntegrationsDialog() {
   }, [selection, integrations]);
 
   return (
-    <Dialog open={dialogOpen} onOpenChange={(o) => !o && closeDialog()}>
-      <DialogContent className="flex max-h-[92vh] flex-col sm:max-w-5xl">
-        <DialogHeader>
-          <DialogTitle className="flex items-center gap-2">
-            <PlugIcon className="size-5" /> Integrações com CRM
-          </DialogTitle>
-          <DialogDescription>
-            Conecte o CRM da empresa para ver o cliente de cada e-mail e inserir imóveis na resposta.
-          </DialogDescription>
-        </DialogHeader>
-        <div className="grid min-h-0 flex-1 gap-4 md:grid-cols-[18rem_1fr]">
-          <div className={cn('min-h-0 overflow-y-auto pr-1', current && 'max-md:hidden')}>
-            <Sidebar query={query} setQuery={setQuery} />
-          </div>
-          <div className={cn('min-h-0 overflow-y-auto md:border-l md:pl-5', !current && 'max-md:hidden')}>
-            {current ? (
-              <ProviderForm
-                key={current.integration?.id ?? current.provider.id}
-                provider={current.provider}
-                integration={current.integration}
-              />
-            ) : (
-              <EmptyState />
-            )}
-          </div>
-        </div>
-      </DialogContent>
-    </Dialog>
+    <div className="grid items-start gap-4 lg:grid-cols-[16rem_1fr]">
+      <div className={cn('min-w-0', current && 'max-lg:hidden')}>
+        <Sidebar query={query} setQuery={setQuery} />
+      </div>
+      <div className={cn('min-w-0 lg:border-l lg:pl-5', !current && 'max-lg:hidden')}>
+        {current ? (
+          <ProviderForm
+            key={current.integration?.id ?? current.provider.id}
+            provider={current.provider}
+            integration={current.integration}
+          />
+        ) : (
+          <EmptyState />
+        )}
+      </div>
+    </div>
   );
 }

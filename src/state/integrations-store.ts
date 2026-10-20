@@ -1,5 +1,6 @@
 import { toast } from 'sonner';
 import { create } from 'zustand';
+import { useSettingsStore } from './settings-store';
 import type { CrmConnection, CrmResponses } from '@/shared/crm-api';
 import {
   findProvider,
@@ -59,7 +60,6 @@ export type DialogSelection =
 interface IntegrationsState {
   integrations: Integration[];
   loaded: boolean;
-  dialogOpen: boolean;
   selection: DialogSelection;
   propertyTarget: PropertyTarget | null;
 
@@ -109,7 +109,6 @@ export function createIntegrationsStore(repo: IntegrationRepository = integratio
   return create<IntegrationsState>()((set, get) => ({
     integrations: [],
     loaded: false,
-    dialogOpen: false,
     selection: null,
     propertyTarget: null,
 
@@ -143,9 +142,13 @@ export function createIntegrationsStore(repo: IntegrationRepository = integratio
       });
     },
 
-    openDialog: (selection = null) => set({ dialogOpen: true, selection }),
+    /** Abre "Integrações" nas configurações (opcionalmente já num CRM). */
+    openDialog: (selection = null) => {
+      set({ selection });
+      useSettingsStore.getState().openSettings('integracoes');
+    },
     select: (selection) => set({ selection }),
-    closeDialog: () => set({ dialogOpen: false }),
+    closeDialog: () => useSettingsStore.getState().closeSettings(),
 
     async searchContacts(query) {
       const searched = capableOf(get().integrations, 'contacts');

@@ -1,4 +1,5 @@
 import { create } from 'zustand';
+import { useSettingsStore } from './settings-store';
 import {
   BUNDLED_THEMES,
   DEFAULT_THEME,
@@ -28,7 +29,6 @@ interface AppearanceState {
   activeId: string;
   /** Temas criados ou importados por esta pessoa (ficam neste navegador). */
   custom: ThemeManifest[];
-  dialogOpen: boolean;
   tab: EditorTab;
   /** Tema aberto no editor (cópia; só vale depois de salvar). */
   editing: ThemeManifest | null;
@@ -123,7 +123,6 @@ export function createAppearanceStore() {
   return create<AppearanceState>()((set, get) => ({
     activeId: findTheme(initial.activeId, initial.custom) ? initial.activeId : DEFAULT_THEME_ID,
     custom: initial.custom,
-    dialogOpen: false,
     tab: 'temas',
     editing: null,
 
@@ -189,19 +188,23 @@ export function createAppearanceStore() {
       return theme ? `${JSON.stringify(theme, null, 2)}\n` : null;
     },
 
+    /** Abre "Aparência" nas configurações. */
     openDialog(tab = 'temas') {
-      set({ dialogOpen: true, tab });
+      set({ tab });
+      useSettingsStore.getState().openSettings('aparencia');
     },
 
+    /** Sai do editor (ao fechar as configurações). */
     closeDialog() {
-      set({ dialogOpen: false, editing: null, tab: 'temas' });
+      set({ editing: null, tab: 'temas' });
     },
 
     edit(id) {
       const { custom } = get();
       const base = findTheme(id ?? get().activeId, custom) ?? DEFAULT_THEME;
       const mine = custom.some((t) => t.id === base.id);
-      set({ editing: mine ? base : newThemeFrom(base, custom), tab: 'editor', dialogOpen: true });
+      set({ editing: mine ? base : newThemeFrom(base, custom), tab: 'editor' });
+      useSettingsStore.getState().openSettings('aparencia');
     },
   }));
 }
