@@ -208,6 +208,11 @@ export interface Integration {
   readonly secretKeys: readonly string[];
   readonly createdAt: number;
   readonly updatedAt: number;
+  /**
+   * CRM da empresa (INT-05): guardado no servidor, com as chaves cifradas lá. O navegador só
+   * conhece o id e os campos comuns.
+   */
+  readonly company?: boolean;
 }
 
 export interface IntegrationInput {

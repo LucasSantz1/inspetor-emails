@@ -15,8 +15,15 @@ export const crmConnectionSchema = z.object({
     .regex(/^[a-z0-9-]+$/),
   /** Campos comuns (endereços, nomes). */
   settings: z.record(value).default({}),
-  /** Chaves e tokens. Chegam a cada pedido e nunca são gravados no servidor. */
+  /**
+   * Chaves e tokens de uma integração deste navegador. Chegam a cada pedido e não são gravados.
+   * Com o CRM da empresa (INT-05), ficam no servidor e o pedido traz só `integracaoServidor`.
+   */
   secrets: z.record(value).default({}),
+  /** Id da integração guardada no servidor (INT-05). O servidor monta a conexão com os dados de lá. */
+  integracaoServidor: z.string().uuid().optional(),
+  /** Teste do formulário: segredos guardados que o administrador quer apagar. */
+  limparSegredos: z.array(z.string().max(60)).max(30).optional(),
 });
 
 export const propertyQuerySchema = z.object({

@@ -41,8 +41,22 @@ Em **Configurações → Equipe** (engrenagem, embaixo à esquerda):
 | —                                             | A sessão termina após 8 horas sem uso e, no máximo, depois de 7 dias   |
 
 Os e-mails e as análises continuam no navegador de cada pessoa (com o cofre, cifrados); as contas
-de e-mail e as senhas ficam no servidor (veja abaixo). O tempo real (PLT-09) é o próximo passo. Se outra
-pessoa entrar no mesmo navegador, o app pede para apagar os dados da anterior antes de seguir.
+de e-mail e as senhas ficam no servidor (veja abaixo). Se outra pessoa entrar no mesmo navegador, o
+app pede para apagar os dados da anterior antes de seguir.
+
+## E-mail novo na hora
+
+Com o login da equipe, o servidor fica ouvindo a **Caixa de Entrada** de cada conta (IMAP IDLE) enquanto
+a pessoa está com o app aberto, e avisa a tela quando chega e-mail: a pasta se atualiza sozinha e o
+cabeçalho mostra **ao vivo**. O aviso não leva assunto, remetente nem texto; a tela busca o resto
+como sempre. Se a conexão cair, o servidor reconecta sozinho (o cabeçalho mostra "reconectando…") e,
+de qualquer jeito, a pasta aberta se atualiza a cada 3 minutos. Contas POP3 seguem só com a
+atualização periódica.
+
+## CRM da empresa
+
+O administrador conecta o CRM uma vez, em **Configurações → Integrações**, e a equipe toda usa sem ver
+as chaves. Detalhes em [integracoes-crm.md](integracoes-crm.md#crm-da-empresa-com-o-login-da-equipe).
 
 ## Cargos
 
@@ -51,7 +65,7 @@ pessoa não pode usar.
 
 | Cargo         | Para quem                   | O que pode                                                                   |
 | ------------- | --------------------------- | ---------------------------------------------------------------------------- |
-| Administrador | dono, TI                    | Tudo, inclusive mudar cargos                                                 |
+| Administrador | dono, TI                    | Tudo, inclusive mudar cargos e conectar o CRM da empresa                     |
 | Gestor        | quem coordena a equipe      | E-mail e CRM; cadastra e cuida de corretores e auditores; vê a trilha        |
 | Corretor      | quem atende os clientes     | E-mail e CRM do dia a dia                                                    |
 | Auditor       | conferência, jurídico, LGPD | Só consulta: lê e-mails e vê a trilha; não envia, não move, não grava no CRM |
@@ -78,6 +92,8 @@ volta para ele. Na prática:
   sozinhas e somem do navegador;
 - entrando em outro computador, as contas já aparecem;
 - para mudar o servidor ou o usuário de uma conta, é preciso digitar a senha do e-mail de novo.
+
+As chaves do CRM da empresa usam a mesma cifra e entram na mesma rotação.
 
 **Trocar a chave mestra (rotação):**
 
@@ -125,7 +141,8 @@ apaga).
   página não lê o token e outro site não consegue usá-lo. No banco fica só o resumo SHA-256.
 - **Força bruta:** 5 senhas erradas para o mesmo usuário em 15 minutos bloqueiam o usuário por
   15 minutos; 20 erros do mesmo IP bloqueiam o IP. A mensagem de erro não revela se o usuário
-  existe.
+  existe. O contador fica no banco (ou no Redis, com `REDIS_URL`): errar em réplicas diferentes soma
+  do mesmo jeito, e o banco guarda só um resumo (SHA-256) do usuário e do IP.
 - **Isolamento:** toda consulta da empresa roda com Row-Level Security do PostgreSQL, num papel
   sem permissão de apagar ou alterar a trilha de auditoria.
 - **Trocar a senha** encerra as sessões nos outros aparelhos; **gerar nova senha** (administrador)

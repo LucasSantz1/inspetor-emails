@@ -11,6 +11,7 @@ import { z, ZodError } from 'zod';
 import { sameSecret } from '../security/access-gate.js';
 import { permissoesDe } from '../../src/shared/permissions.js';
 import { mailAccountInputSchema, type MailAccounts } from './mail-accounts.js';
+import { crmIntegrationInputSchema, type CrmIntegrations } from './crm-integrations.js';
 import { AuthError, TEAM_ROLES, type AuthService, type Cargo, type SessionUser } from './service.js';
 
 export const SESSION_COOKIE = '__Host-inspetor_sessao';
@@ -76,6 +77,9 @@ const schemas = {
   }),
   'conta-email-salvar': mailAccountInputSchema,
   'conta-email-remover': id,
+  'integracao-crm-salvar': crmIntegrationInputSchema,
+  'integracao-crm-remover': id,
+  'integracao-crm-chave': z.object({ id: z.string().uuid(), campo: z.string().min(1).max(60) }),
 } as const;
 
 const publicUser = (u: SessionUser) => ({
@@ -130,6 +134,13 @@ export interface AuthRequest {
   readonly sessionMaxSeconds: number;
   /** Contas de e-mail guardadas no servidor (PLT-08). */
   readonly contas?: MailAccounts;
+  /** CRM da empresa (INT-05). */
+  readonly integracoes?: CrmIntegrations;
+}
+
+function integracoesOf(req: AuthRequest): CrmIntegrations {
+  if (!req.integracoes) throw new AuthError('NAO_ENCONTRADO', 'Integrações no servidor indisponíveis.');
+  return req.integracoes;
 }
 
 function contasOf(req: AuthRequest): MailAccounts {
@@ -232,6 +243,17 @@ export async function handleAuthRequest(auth: AuthService, req: AuthRequest): Pr
       case 'conta-email-remover':
         await contasOf(req).remove(user, schemas['conta-email-remover'].parse(body).id, ip);
         return ok({ removida: true });
+      case 'integracoes-crm':
+        return ok(await integracoesOf(req).list(user));
+      case 'integracao-crm-salvar':
+        return ok(await integracoesOf(req).save(user, schemas['integracao-crm-salvar'].parse(body), ip));
+      case 'integracao-crm-remover':
+        await integracoesOf(req).remove(user, schemas['integracao-crm-remover'].parse(body).id, ip);
+        return ok({ removida: true });
+      case 'integracao-crm-chave': {
+        const { id, campo } = schemas['integracao-crm-chave'].parse(body);
+        return ok({ valor: await integracoesOf(req).reveal(user, id, campo, ip) });
+      }
       default:
         return fail(404, 'NOT_FOUND', 'Operação de login desconhecida.');
     }

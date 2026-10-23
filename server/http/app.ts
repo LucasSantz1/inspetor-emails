@@ -9,10 +9,15 @@ import { NO_STORE, SECURITY_HEADERS } from './headers.js';
 import { createRateLimiter, type RateLimiter } from './rate-limit.js';
 import { serveStatic } from './static.js';
 import { createAccessGate, type AccessGate } from '../security/access-gate.js';
+import type { AttemptStore } from '../security/attempts.js';
 import { apiRequestProblem, clientIp } from '../security/request-guard.js';
 import { CLEAR_COOKIE, handleAuthRequest, readSessionToken } from '../auth/handlers.js';
 import { AuthError, type AuthService, type SessionUser } from '../auth/service.js';
 import { createMailAccounts } from '../auth/mail-accounts.js';
+import { createCrmIntegrations } from '../auth/crm-integrations.js';
+import { createMailWatcher, type MailWatcher } from '../mail/watch.js';
+import { handleEvents } from './events.js';
+import type { CrmConnection } from '../../src/shared/crm-api.js';
 import { MENSAGEM_SEM_PERMISSAO, PERMISSAO_DA_ROTA, pode } from '../../src/shared/permissions.js';
 
 export interface AppOptions {
@@ -22,6 +27,8 @@ export interface AppOptions {
   readonly serveSite?: boolean;
   readonly version?: string;
   readonly limiter?: RateLimiter;
+  /** Contador de tentativas compartilhado (SEC-09). Padrão: memória desta réplica. */
+  readonly attempts?: AttemptStore;
   /** Registro de cada pedido (sem corpo, sem query string, sem cabeçalhos). */
   readonly log?: (entry: RequestLog) => void;
   /** Eventos de segurança (código errado, bloqueio, pedido de outro site). Nunca inclui segredos. */
@@ -34,6 +41,8 @@ export interface AppOptions {
   readonly auth?: AuthService | null;
   /** Tempo máximo da sessão, para o cookie (segundos). Padrão: 7 dias. */
   readonly sessionMaxSeconds?: number;
+  /** Vigia de e-mail novo (PLT-09). Padrão: um por servidor, criado com o login da equipe. */
+  readonly watcher?: MailWatcher;
 }
 
 export interface SecurityEvent {
@@ -114,11 +123,23 @@ export function createRequestHandler(options: AppOptions = {}): Handler {
   const http = options.http ?? readHttpConfig();
   const mail = options.mail ?? readConfig();
   const serveSite = options.serveSite ?? true;
-  const limiter = options.limiter ?? createRateLimiter(http.rateLimitPerMinute);
+  const limiter =
+    options.limiter ??
+    createRateLimiter(http.rateLimitPerMinute, undefined, undefined, options.attempts ?? undefined);
   const gate =
-    options.accessGate ?? createAccessGate({ accessCode: mail.accessCode, required: mail.requireAccessCode });
+    options.accessGate ??
+    createAccessGate({
+      accessCode: mail.accessCode,
+      required: mail.requireAccessCode,
+      ...(options.attempts ? { store: options.attempts } : {}),
+    });
   const security = (event: string, ip: string, path: string) => options.securityLog?.({ event, ip, path });
   const contas = options.auth ? createMailAccounts(options.auth) : undefined;
+  const integracoes = options.auth ? createCrmIntegrations(options.auth) : undefined;
+  const watcher = options.auth
+    ? (options.watcher ??
+      createMailWatcher(mail, { onError: () => undefined /* reconexão já avisa a tela */ }))
+    : undefined;
   const startedAt = Date.now();
 
   async function route(req: IncomingMessage, res: ServerResponse, pathname: string) {
@@ -130,7 +151,25 @@ export function createRequestHandler(options: AppOptions = {}): Handler {
         status: 'ok',
         version: options.version ?? 'dev',
         uptimeSeconds: Math.round((Date.now() - startedAt) / 1000),
+        tentativas: options.attempts?.kind ?? 'memoria',
       });
+    }
+
+    if (pathname === '/api/eventos') {
+      // PLT-09: e-mail novo na hora. Sem login da equipe, a tela segue sincronizando sozinha.
+      if (!options.auth || !contas || !watcher)
+        return json(res, 404, errorBody('NOT_FOUND', 'Canal de eventos só com o login da equipe.'));
+      const ip = clientIp(req, http.trustProxy);
+      const wait = await limiter.hit(ip);
+      if (wait > 0) {
+        res.setHeader('Retry-After', String(wait));
+        return json(
+          res,
+          429,
+          errorBody('RATE_LIMITED', 'Muitos pedidos. Aguarde um minuto e tente de novo.'),
+        );
+      }
+      return handleEvents(req, res, { auth: options.auth, contas, watcher, token: readSessionToken(req) });
     }
 
     if (pathname.startsWith('/api/auth/')) {
@@ -141,7 +180,7 @@ export function createRequestHandler(options: AppOptions = {}): Handler {
           return json(res, 200, { ok: true, data: { mode: 'codigo' } });
         return json(res, 404, errorBody('NOT_FOUND', 'Login da equipe não está ligado neste servidor.'));
       }
-      const wait = limiter.hit(ip);
+      const wait = await limiter.hit(ip);
       if (wait > 0) {
         res.setHeader('Retry-After', String(wait));
         return json(
@@ -165,6 +204,7 @@ export function createRequestHandler(options: AppOptions = {}): Handler {
         setupCode: mail.accessCode,
         sessionMaxSeconds: options.sessionMaxSeconds ?? 7 * 24 * 3600,
         contas,
+        integracoes,
       });
       if (result.cookie) res.setHeader('Set-Cookie', result.cookie);
       if (result.retryAfter) res.setHeader('Retry-After', String(result.retryAfter));
@@ -176,7 +216,7 @@ export function createRequestHandler(options: AppOptions = {}): Handler {
     const area = pathname.startsWith('/api/mail/') ? 'mail' : pathname.startsWith('/api/crm/') ? 'crm' : null;
     if (area) {
       const ip = clientIp(req, http.trustProxy);
-      const wait = limiter.hit(ip);
+      const wait = await limiter.hit(ip);
       if (wait > 0) {
         res.setHeader('Retry-After', String(wait));
         return json(
@@ -216,7 +256,7 @@ export function createRequestHandler(options: AppOptions = {}): Handler {
         }
         config = { ...mail, accessCode: null, requireAccessCode: false };
       } else if (method === 'POST') {
-        const decision = gate.check(ip, code);
+        const decision = await gate.check(ip, code);
         if (!decision.ok) {
           security(decision.event, ip, pathname);
           if (decision.retryAfter) res.setHeader('Retry-After', String(decision.retryAfter));
@@ -234,6 +274,24 @@ export function createRequestHandler(options: AppOptions = {}): Handler {
             body = { ...(body as object), account: await contas.connection(user, ref) };
           } catch (e) {
             if (e instanceof AuthError) return json(res, 404, errorBody('NOT_FOUND', e.message));
+            throw e;
+          }
+        }
+      }
+      if (area === 'crm' && user && integracoes) {
+        // INT-05: CRM da empresa. As chaves vêm do servidor; do pedido só o id (e, no teste do
+        // administrador, os campos do formulário).
+        const connection = (body as { connection?: CrmConnection } | undefined)?.connection;
+        if (connection?.integracaoServidor) {
+          try {
+            body = { ...(body as object), connection: await integracoes.connection(user, connection) };
+          } catch (e) {
+            if (e instanceof AuthError)
+              return json(
+                res,
+                e.code === 'PROIBIDO' ? 403 : 404,
+                errorBody(e.code === 'PROIBIDO' ? 'PROIBIDO' : 'NOT_FOUND', e.message),
+              );
             throw e;
           }
         }

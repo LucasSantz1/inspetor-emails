@@ -19,6 +19,43 @@ import {
   type IntegrationRepository,
 } from '@/storage';
 import { useAccountsStore } from './accounts-store';
+import { canDo, useAuthStore } from './auth-store';
+import { authApi, type StoredCrmIntegration } from '@/services/auth/auth-api';
+
+/**
+ * INT-05: com o login da equipe, o CRM é da empresa. Fica no servidor (chaves cifradas lá), o
+ * administrador configura e a equipe toda usa. Sem login (código de acesso), vale o de antes: cada
+ * navegador guarda as próprias integrações.
+ */
+export function companyMode(): boolean {
+  const s = useAuthStore.getState();
+  return s.mode === 'login' && !!s.user && !s.user.trocarSenha;
+}
+
+/** Quem pode adicionar, trocar chaves e remover integrações. Sem login, quem usa o navegador. */
+export function canManageCrm(): boolean {
+  return !companyMode() || canDo(useAuthStore.getState(), 'crm.integracoes');
+}
+
+/** Nas telas: o CRM é da empresa (login da equipe ligado)? */
+export const useCompanyCrm = () => useAuthStore((s) => s.mode === 'login');
+/** Nas telas: esta pessoa pode adicionar, trocar chaves e remover integrações? */
+export const useCanManageCrm = () => useAuthStore((s) => s.mode !== 'login' || canDo(s, 'crm.integracoes'));
+
+const fromServer = (s: StoredCrmIntegration): Integration => ({
+  id: s.id,
+  provider: s.provider,
+  label: s.label,
+  settings: s.settings,
+  secret: null,
+  secretKeys: s.secretKeys,
+  createdAt: s.createdAt,
+  updatedAt: s.updatedAt,
+  company: true,
+});
+
+const nonEmpty = (r: Readonly<Record<string, string>> = {}) =>
+  Object.fromEntries(Object.entries(r).filter(([, v]) => v.trim()));
 
 export interface SourceError {
   readonly integration: Integration;
@@ -109,6 +146,14 @@ function friendly(e: unknown): string {
 
 export function createIntegrationsStore(repo: IntegrationRepository = integrationRepository) {
   async function connectionOf(integration: Integration): Promise<CrmConnection> {
+    // CRM da empresa: só o id; o servidor monta a conexão com as chaves guardadas lá.
+    if (integration.company)
+      return {
+        provider: integration.provider,
+        settings: {},
+        secrets: {},
+        integracaoServidor: integration.id,
+      };
     return {
       provider: integration.provider,
       settings: { ...integration.settings },
@@ -125,25 +170,89 @@ export function createIntegrationsStore(repo: IntegrationRepository = integratio
 
     async load() {
       try {
-        set({ integrations: await repo.listIntegrations(), loaded: true });
+        let local = await repo.listIntegrations();
+        if (!companyMode()) {
+          set({ integrations: local, loaded: true });
+          return;
+        }
+        // O administrador leva para a empresa o que estava só neste navegador (com as chaves).
+        if (canManageCrm() && local.length) {
+          for (const i of local) {
+            await authApi.saveCrmIntegration({
+              provider: i.provider,
+              label: i.label,
+              settings: i.settings,
+              secrets: await repo.readIntegrationSecrets(i),
+            });
+            await repo.deleteIntegration(i.id);
+          }
+          toast.success(
+            local.length === 1
+              ? 'A integração deste navegador agora vale para a empresa toda'
+              : `${local.length} integrações deste navegador agora valem para a empresa toda`,
+            { description: 'As chaves ficam cifradas no servidor e não estão mais neste navegador.' },
+          );
+          local = [];
+        }
+        const company = (await authApi.crmIntegrations()).map(fromServer);
+        set({ integrations: [...company, ...local], loaded: true });
       } catch {
         set({ loaded: true });
       }
     },
 
     async save(input, id) {
+      const current = id ? get().integrations.find((i) => i.id === id) : undefined;
+      if (companyMode() && (!current || current.company)) {
+        if (!canManageCrm()) throw new Error('Só administradores conectam o CRM da empresa.');
+        const saved = fromServer(
+          await authApi.saveCrmIntegration({
+            ...(current ? { id: current.id } : {}),
+            provider: input.provider,
+            label: input.label,
+            settings: nonEmpty(input.settings),
+            secrets: nonEmpty(input.secrets),
+            clearSecrets: input.clearSecrets ?? [],
+          }),
+        );
+        set((s) => ({
+          integrations: current
+            ? s.integrations.map((i) => (i.id === saved.id ? saved : i))
+            : [saved, ...s.integrations],
+          selection: { kind: 'edit', id: saved.id },
+        }));
+        return saved;
+      }
       const saved = await repo.saveIntegration(input, id);
-      set({ integrations: await repo.listIntegrations(), selection: { kind: 'edit', id: saved.id } });
+      const company = get().integrations.filter((i) => i.company);
+      set({
+        integrations: [...company, ...(await repo.listIntegrations())],
+        selection: { kind: 'edit', id: saved.id },
+      });
       return saved;
     },
 
     async remove(id) {
-      await repo.deleteIntegration(id);
-      set({ integrations: await repo.listIntegrations(), selection: null });
+      const current = get().integrations.find((i) => i.id === id);
+      if (current?.company) await authApi.removeCrmIntegration(id);
+      else await repo.deleteIntegration(id);
+      set((s) => ({ integrations: s.integrations.filter((i) => i.id !== id), selection: null }));
     },
 
     async test(input, id) {
       const current = id ? get().integrations.find((i) => i.id === id) : undefined;
+      if (current?.company) {
+        // O servidor completa os segredos em branco com os guardados (só para administradores).
+        return callCrm('test', {
+          connection: {
+            provider: input.provider,
+            settings: nonEmpty(input.settings),
+            secrets: nonEmpty(input.secrets),
+            integracaoServidor: current.id,
+            limparSegredos: [...(input.clearSecrets ?? [])],
+          },
+        });
+      }
       const saved = current ? await repo.readIntegrationSecrets(current) : {};
       for (const key of input.clearSecrets ?? []) delete saved[key];
       const secrets = { ...saved };
@@ -156,6 +265,7 @@ export function createIntegrationsStore(repo: IntegrationRepository = integratio
     async revealSecret(id, key) {
       const integration = get().integrations.find((i) => i.id === id);
       if (!integration) return null;
+      if (integration.company) return (await authApi.revealCrmSecret(id, key)).valor;
       return (await repo.readIntegrationSecrets(integration))[key] ?? null;
     },
 

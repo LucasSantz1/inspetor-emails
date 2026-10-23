@@ -5,6 +5,7 @@
 #   3. Abra https://SEU_DOMINIO
 # Login individual da equipe (0.13+): defina POSTGRES_PASSWORD, DATABASE_URL e APP_MASTER_KEY no
 # .env e suba com o banco: docker compose --profile equipe up -d (docs/login-da-equipe.md).
+# Várias réplicas do app: acrescente --profile replicas e REDIS_URL (docs/servidor-proprio.md).
 # Guia completo: docs/servidor-proprio.md
 
 name: inspetor-emails
@@ -14,11 +15,11 @@ services:
     build:
       context: .
       args:
-        APP_VERSION: ${APP_VERSION:-0.13.0}
+        APP_VERSION: ${APP_VERSION:-0.20.0}
         VITE_SOURCE_URL: ${SOURCE_URL:-}
     # Imagem publicada pela CI (ex.: INSPETOR_IMAGE=ghcr.io/sua-org/inspetor-emails); sem a
     # variável, o nome local abaixo é usado com --build.
-    image: ${INSPETOR_IMAGE:-inspetor-emails}:${APP_VERSION:-0.13.0}
+    image: ${INSPETOR_IMAGE:-inspetor-emails}:${APP_VERSION:-0.20.0}
     restart: unless-stopped
     env_file: .env
     environment:
@@ -92,25 +93,34 @@ services:
       - caddy_data:/data
       - caddy_config:/config
 
-  # --- Próximas releases (R1 · Piloto pago) ------------------------------------------
-  # Fila e worker de tempo real entram aqui, sem mudar a imagem do app (PLT-09, PLT-10).
-  #
-  # Guia: docs/banco-de-dados.md · esquema completo previsto: server/db/schema.sql
-  # redis:
-  #   image: redis:7-alpine
-  #   restart: unless-stopped
-  #   command: ['redis-server', '--appendonly', 'yes']
-  #   volumes:
-  #     - redis_data:/data
-  #
-  # worker:
-  #   image: inspetor-emails:${APP_VERSION:-0.13.0}
-  #   command: ['node', 'dist-server/server/worker.js']
-  #   env_file: .env
-  #   depends_on: [db, redis]
+  # Mais de uma réplica do app (opcional): o bloqueio por tentativas e os pedidos por minuto passam a
+  # valer para todas (SEC-09). Com uma réplica só, o banco já guarda as tentativas.
+  # Suba com --profile replicas e defina REDIS_URL=redis://redis:6379 no .env.
+  redis:
+    image: redis:7-alpine
+    profiles: ['replicas']
+    restart: unless-stopped
+    # Só contadores com prazo: nada precisa sobreviver a um reinício.
+    command:
+      [
+        'redis-server',
+        '--save',
+        '',
+        '--appendonly',
+        'no',
+        '--maxmemory',
+        '64mb',
+        '--maxmemory-policy',
+        'volatile-ttl',
+      ]
+    security_opt:
+      - no-new-privileges:true
+    deploy:
+      resources:
+        limits:
+          memory: 128m
 
 volumes:
   caddy_data:
   caddy_config:
   db_data:
-  # redis_data:

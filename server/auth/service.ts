@@ -28,6 +28,7 @@ import {
   verifyPassword,
 } from './crypto.js';
 import { newTotpSecret, otpauthUri, verifyTotp } from './totp.js';
+import { createMemoryAttempts, type AttemptRule, type AttemptStore } from '../security/attempts.js';
 
 const MIN = 60_000;
 const HOUR = 60 * MIN;
@@ -57,6 +58,8 @@ export interface AuthConfig {
   readonly maxMs?: number;
   /** Parâmetros do scrypt (os testes usam valores leves). */
   readonly passwordParams?: Parameters<typeof hashPassword>[1];
+  /** Contador de tentativas (SEC-09). Padrão: memória desta réplica. */
+  readonly attempts?: AttemptStore;
 }
 
 export interface SessionUser {
@@ -134,30 +137,9 @@ export const NEW_USER = /^[a-z0-9][a-z0-9._-]{2,39}$/;
 const sha = (s: string) => createHash('sha256').update(s).digest('hex');
 const ts = (ms: number) => new Date(ms).toISOString();
 
-/** Contador de falhas em memória (vale por processo; com várias réplicas, Redis na SEC-09). */
-class Throttle {
-  private readonly hits = new Map<string, { count: number; first: number; blockedUntil: number }>();
-  constructor(
-    private readonly max: number,
-    private readonly windowMs: number,
-    private readonly blockMs: number,
-  ) {}
-  blocked(key: string, now: number): number {
-    const h = this.hits.get(key);
-    return h && h.blockedUntil > now ? Math.ceil((h.blockedUntil - now) / 1000) : 0;
-  }
-  fail(key: string, now: number) {
-    if (this.hits.size > 20_000) this.hits.clear();
-    const h = this.hits.get(key);
-    const entry = !h || now - h.first > this.windowMs ? { count: 0, first: now, blockedUntil: 0 } : h;
-    entry.count++;
-    if (entry.count >= this.max) entry.blockedUntil = now + this.blockMs;
-    this.hits.set(key, entry);
-  }
-  clear(key: string) {
-    this.hits.delete(key);
-  }
-}
+/** Senha errada: 5 por usuário ou 20 por IP em 15 minutos bloqueiam por 15 minutos. */
+const BY_USER: AttemptRule = { max: 5, windowMs: 15 * MIN, blockMs: 15 * MIN };
+const BY_IP: AttemptRule = { max: 20, windowMs: 15 * MIN, blockMs: 15 * MIN };
 
 export type AuthService = ReturnType<typeof createAuthService>;
 
@@ -165,8 +147,12 @@ export function createAuthService(db: Db, config: AuthConfig) {
   const now = config.now ?? Date.now;
   const idleMs = config.idleMs ?? 8 * HOUR;
   const maxMs = config.maxMs ?? 7 * DAY;
-  const byUser = new Throttle(5, 15 * MIN, 15 * MIN);
-  const byIp = new Throttle(20, 15 * MIN, 15 * MIN);
+  // SEC-09: com Redis ou banco, o contador vale para todas as réplicas.
+  const attempts = config.attempts ?? createMemoryAttempts(now);
+  const userKey = (login: string) => `login-usuario:${login}`;
+  const ipKey = (ip: string) => `login-ip:${ip}`;
+  const fail = (login: string, ip: string) =>
+    Promise.all([attempts.fail(ipKey(ip), BY_IP), attempts.fail(userKey(login), BY_USER)]);
   const hash = (password: string) => hashPassword(password, config.passwordParams);
   const totpContext = (userId: string) => `totp:${userId}`;
   const ring = config.keyring ?? singleKeyring(config.masterKey);
@@ -302,7 +288,7 @@ export function createAuthService(db: Db, config: AuthConfig) {
     async login(input: { usuario: string; senha: string; codigo?: string }, ip: string) {
       const t = now();
       const login = normalizeUser(input.usuario);
-      const wait = Math.max(byIp.blocked(ip, t), byUser.blocked(login, t));
+      const wait = Math.max(await attempts.blocked(ipKey(ip)), await attempts.blocked(userKey(login)));
       if (wait) throw new AuthError('BLOQUEADO', 'Muitas tentativas erradas. Aguarde alguns minutos.', wait);
 
       const user = await findUser(login);
@@ -310,8 +296,7 @@ export function createAuthService(db: Db, config: AuthConfig) {
         ? await verifyPassword(input.senha, user.senha_hash)
         : (await verifyPassword(input.senha, await DUMMY_HASH_PROMISE), false);
       if (!user || !ok || !user.ativo) {
-        byIp.fail(ip, t);
-        byUser.fail(login, t);
+        await fail(login, ip);
         if (user)
           await db.forCompany(user.empresa_id, (q) =>
             audit(q, user.empresa_id, user.id, 'login.falhou', { ip }),
@@ -331,8 +316,7 @@ export function createAuthService(db: Db, config: AuthConfig) {
           if (user.codigos_recuperacao.includes(h)) usedRecovery = h;
         }
         if (usedStep === null && !usedRecovery) {
-          byIp.fail(ip, t);
-          byUser.fail(login, t);
+          await fail(login, ip);
           await db.forCompany(user.empresa_id, (q) =>
             audit(q, user.empresa_id, user.id, 'login.segundo_fator_falhou', { ip }),
           );
@@ -340,7 +324,7 @@ export function createAuthService(db: Db, config: AuthConfig) {
         }
       }
 
-      byUser.clear(login);
+      await attempts.clear(userKey(login));
       const rehash = needsRehash(user.senha_hash) ? await hash(input.senha) : null;
       return db.forCompany(user.empresa_id, async (q) => {
         if (usedStep !== null)
@@ -360,7 +344,8 @@ export function createAuthService(db: Db, config: AuthConfig) {
     },
 
     /** Pessoa da sessão, ou null (sem sessão, expirada, pessoa desativada). */
-    async session(token: string | undefined): Promise<SessionUser | null> {
+    /** `touch: false` confere sem renovar a inatividade (canal de eventos: aba aberta não é uso). */
+    async session(token: string | undefined, opts: { touch?: boolean } = {}): Promise<SessionUser | null> {
       if (!token || token.length > 200) return null;
       const t = now();
       const { rows } = await db.asOwner.query<
@@ -379,7 +364,7 @@ export function createAuthService(db: Db, config: AuthConfig) {
         return null;
       }
       // Renova a inatividade no máximo uma vez por minuto (não escreve no banco a cada pedido).
-      if (t - last > MIN)
+      if (opts.touch !== false && t - last > MIN)
         await db.asOwner.query('UPDATE sessoes SET ultimo_uso = $2 WHERE id = $1', [row.sessao_id, ts(t)]);
       return toSessionUser(row, row.sessao_id);
     },

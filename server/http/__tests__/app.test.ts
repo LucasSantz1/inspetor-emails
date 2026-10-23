@@ -216,22 +216,22 @@ describe('servidor próprio · configuração', () => {
 });
 
 describe('limite de pedidos', () => {
-  it('libera de novo depois de um minuto e respeita o desligamento', () => {
+  it('libera de novo depois de um minuto e respeita o desligamento', async () => {
     let now = 0;
     const limiter = createRateLimiter(1, () => now);
-    expect(limiter.hit('a')).toBe(0);
-    expect(limiter.hit('a')).toBe(60);
-    expect(limiter.hit('b')).toBe(0);
+    expect(await limiter.hit('a')).toBe(0);
+    expect(await limiter.hit('a')).toBe(60);
+    expect(await limiter.hit('b')).toBe(0);
     now = 60_000;
-    expect(limiter.hit('a')).toBe(0);
-    expect(createRateLimiter(0).hit('a')).toBe(0);
+    expect(await limiter.hit('a')).toBe(0);
+    expect(await createRateLimiter(0).hit('a')).toBe(0);
   });
 
-  it('não cresce sem limite de memória', () => {
+  it('não cresce sem limite de memória', async () => {
     let now = 0;
     const limiter = createRateLimiter(1, () => now, 3);
-    for (const k of ['a', 'b', 'c', 'd']) limiter.hit(k);
+    for (const k of ['a', 'b', 'c', 'd']) await limiter.hit(k);
     now = 1;
-    expect(limiter.hit('d')).toBeGreaterThan(0);
+    expect(await limiter.hit('d')).toBeGreaterThan(0);
   });
 });

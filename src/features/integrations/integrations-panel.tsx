@@ -2,7 +2,9 @@ import { useMemo, useState } from 'react';
 import { toast } from 'sonner';
 import {
   ArrowLeftIcon,
+  Building2Icon,
   CheckCircle2Icon,
+  LockIcon,
   ExternalLinkIcon,
   Loader2Icon,
   PlugIcon,
@@ -30,7 +32,7 @@ import {
 } from '@/shared/crm-providers';
 import type { Integration } from '@/storage';
 import { ImobiBrasilToken } from './imobibrasil-token';
-import { useIntegrationsStore } from '@/state/integrations-store';
+import { useCanManageCrm, useCompanyCrm, useIntegrationsStore } from '@/state/integrations-store';
 
 const CATEGORY_ORDER: CrmCategory[] = ['imobiliario', 'geral', 'universal'];
 
@@ -57,6 +59,8 @@ function Capabilities({ provider }: { provider: CrmProviderInfo }) {
 
 function Sidebar({ query, setQuery }: { query: string; setQuery(q: string): void }) {
   const { integrations, selection, select } = useIntegrationsStore();
+  const company = useCompanyCrm();
+  const manage = useCanManageCrm();
   const q = query.trim().toLowerCase();
   const catalog = CRM_PROVIDERS.filter((p) => !q || `${p.name} ${p.summary}`.toLowerCase().includes(q));
   return (
@@ -88,6 +92,11 @@ function Sidebar({ query, setQuery }: { query: string; setQuery(q: string): void
                       <span className="block truncate font-medium">{i.label}</span>
                       {p && <Capabilities provider={p} />}
                     </span>
+                    {company && (
+                      <Badge variant="outline" className="shrink-0 text-[10px]">
+                        {i.company ? 'Empresa' : 'Só aqui'}
+                      </Badge>
+                    )}
                   </button>
                 </li>
               );
@@ -96,56 +105,64 @@ function Sidebar({ query, setQuery }: { query: string; setQuery(q: string): void
         </section>
       )}
 
-      <section aria-label="Adicionar integração" className="min-h-0">
-        <h3 className="text-muted-foreground mb-1.5 text-xs font-medium tracking-wide uppercase">
-          Adicionar
-        </h3>
-        <div className="relative mb-2">
-          <SearchIcon className="text-muted-foreground pointer-events-none absolute top-1/2 left-2.5 size-4 -translate-y-1/2" />
-          <Input
-            value={query}
-            onChange={(e) => setQuery(e.target.value)}
-            placeholder="Procurar CRM"
-            aria-label="Procurar CRM"
-            className="h-8 pl-8"
-          />
-        </div>
-        {CATEGORY_ORDER.map((cat) => {
-          const items = catalog.filter((p) => p.category === cat);
-          if (!items.length) return null;
-          return (
-            <div key={cat} className="mb-3">
-              <p className="text-muted-foreground/80 px-1 pb-1 text-[11px] font-medium">
-                {CATEGORY_LABELS[cat]}
-              </p>
-              <ul className="space-y-1">
-                {items.map((p) => {
-                  const active = selection?.kind === 'new' && selection.provider === p.id;
-                  return (
-                    <li key={p.id}>
-                      <button
-                        type="button"
-                        onClick={() => select({ kind: 'new', provider: p.id })}
-                        className={cn(
-                          'hover:bg-muted flex w-full items-center gap-2 rounded-md border px-3 py-2 text-left text-sm',
-                          active ? 'border-primary bg-muted' : 'border-transparent',
-                          !isConnectable(p) && 'opacity-70',
-                        )}
-                      >
-                        <span className="min-w-0 flex-1">
-                          <span className="block truncate font-medium">{p.name}</span>
-                          <Capabilities provider={p} />
-                        </span>
-                        <StatusBadge provider={p} />
-                      </button>
-                    </li>
-                  );
-                })}
-              </ul>
-            </div>
-          );
-        })}
-      </section>
+      {!manage && (
+        <p className="text-muted-foreground flex gap-2 rounded-md border border-dashed p-3 text-xs">
+          <Building2Icon className="mt-0.5 size-3.5 shrink-0" aria-hidden />O CRM é configurado pelo
+          administrador para a empresa toda. Você usa sem precisar de chave.
+        </p>
+      )}
+      {manage && (
+        <section aria-label="Adicionar integração" className="min-h-0">
+          <h3 className="text-muted-foreground mb-1.5 text-xs font-medium tracking-wide uppercase">
+            Adicionar
+          </h3>
+          <div className="relative mb-2">
+            <SearchIcon className="text-muted-foreground pointer-events-none absolute top-1/2 left-2.5 size-4 -translate-y-1/2" />
+            <Input
+              value={query}
+              onChange={(e) => setQuery(e.target.value)}
+              placeholder="Procurar CRM"
+              aria-label="Procurar CRM"
+              className="h-8 pl-8"
+            />
+          </div>
+          {CATEGORY_ORDER.map((cat) => {
+            const items = catalog.filter((p) => p.category === cat);
+            if (!items.length) return null;
+            return (
+              <div key={cat} className="mb-3">
+                <p className="text-muted-foreground/80 px-1 pb-1 text-[11px] font-medium">
+                  {CATEGORY_LABELS[cat]}
+                </p>
+                <ul className="space-y-1">
+                  {items.map((p) => {
+                    const active = selection?.kind === 'new' && selection.provider === p.id;
+                    return (
+                      <li key={p.id}>
+                        <button
+                          type="button"
+                          onClick={() => select({ kind: 'new', provider: p.id })}
+                          className={cn(
+                            'hover:bg-muted flex w-full items-center gap-2 rounded-md border px-3 py-2 text-left text-sm',
+                            active ? 'border-primary bg-muted' : 'border-transparent',
+                            !isConnectable(p) && 'opacity-70',
+                          )}
+                        >
+                          <span className="min-w-0 flex-1">
+                            <span className="block truncate font-medium">{p.name}</span>
+                            <Capabilities provider={p} />
+                          </span>
+                          <StatusBadge provider={p} />
+                        </button>
+                      </li>
+                    );
+                  })}
+                </ul>
+              </div>
+            );
+          })}
+        </section>
+      )}
     </div>
   );
 }
@@ -204,8 +221,70 @@ type TestState =
   | { status: 'ok'; message: string }
   | { status: 'error'; message: string };
 
+/** Para quem usa o CRM da empresa sem configurar (corretor, gestor, auditor). */
+function ReadOnlyIntegration({
+  provider,
+  integration,
+}: {
+  provider: CrmProviderInfo;
+  integration?: Integration;
+}) {
+  const { remove, select } = useIntegrationsStore();
+  return (
+    <div className="space-y-4">
+      <div>
+        <h3 className="flex flex-wrap items-center gap-2 text-lg font-semibold">
+          {integration?.label ?? provider.name} <StatusBadge provider={provider} />
+        </h3>
+        <p className="text-muted-foreground text-sm">{provider.summary}</p>
+      </div>
+      <p className="bg-muted/60 flex gap-2 rounded-md px-3 py-2 text-sm">
+        <LockIcon className="mt-0.5 size-4 shrink-0" aria-hidden />
+        {integration?.company
+          ? 'Configurado pelo administrador para a empresa toda. As chaves ficam cifradas no servidor; para mudar algo, fale com ele.'
+          : integration
+            ? 'Esta integração está só neste navegador. Peça ao administrador para conectar o CRM da empresa.'
+            : 'Só administradores conectam o CRM da empresa.'}
+      </p>
+      <p className="text-muted-foreground text-sm">
+        Você pode: <Capabilities provider={provider} />.
+      </p>
+      <div className="flex gap-2">
+        {integration && !integration.company && (
+          <Button
+            type="button"
+            variant="ghost"
+            size="sm"
+            onClick={() =>
+              void remove(integration.id).then(() => toast.success(`${integration.label} removido`))
+            }
+          >
+            <Trash2Icon /> Remover deste navegador
+          </Button>
+        )}
+        <Button type="button" variant="ghost" size="sm" className="md:hidden" onClick={() => select(null)}>
+          <ArrowLeftIcon /> Voltar à lista
+        </Button>
+      </div>
+    </div>
+  );
+}
+
 function ProviderForm({ provider, integration }: { provider: CrmProviderInfo; integration?: Integration }) {
+  const manage = useCanManageCrm();
+  if (!manage) return <ReadOnlyIntegration provider={provider} integration={integration} />;
+  return <EditableProviderForm provider={provider} integration={integration} />;
+}
+
+function EditableProviderForm({
+  provider,
+  integration,
+}: {
+  provider: CrmProviderInfo;
+  integration?: Integration;
+}) {
   const { save, remove, test, select } = useIntegrationsStore();
+  const company = useCompanyCrm();
   const [label, setLabel] = useState(integration?.label ?? provider.name);
   const [values, setValues] = useState<Record<string, string>>(() => ({ ...(integration?.settings ?? {}) }));
   const [testState, setTestState] = useState<TestState>({ status: 'idle' });
@@ -255,7 +334,7 @@ function ProviderForm({ provider, integration }: { provider: CrmProviderInfo; in
       if (!passed && !window.confirm('O teste falhou. Salvar mesmo assim?')) return;
       const saved = await save(input(patch), integration?.id);
       setClearedToken(false);
-      // Limpa os segredos digitados: a partir daqui ficam só cifrados no navegador.
+      // Limpa os segredos digitados: a partir daqui ficam só cifrados (no navegador ou no servidor).
       setValues((v) =>
         Object.fromEntries(
           Object.entries(v).filter(([k]) => provider.fields.find((f) => f.key === k)?.kind !== 'secret'),
@@ -429,8 +508,9 @@ function ProviderForm({ provider, integration }: { provider: CrmProviderInfo; in
             </p>
           )}
           <p className="text-muted-foreground text-xs">
-            As chaves ficam cifradas só neste navegador e vão para o servidor do app apenas na hora da busca —
-            nada é gravado no servidor. Use chaves só de leitura sempre que o CRM permitir.
+            {company
+              ? 'Vale para a empresa toda: a equipe usa sem ver as chaves. Elas ficam cifradas no servidor (cifra de envelope) e nunca voltam para o navegador de quem usa. Use chaves só de leitura sempre que o CRM permitir.'
+              : 'As chaves ficam cifradas só neste navegador e vão para o servidor do app apenas na hora da busca — nada é gravado no servidor. Use chaves só de leitura sempre que o CRM permitir.'}
           </p>
         </>
       )}
@@ -443,6 +523,16 @@ function ProviderForm({ provider, integration }: { provider: CrmProviderInfo; in
 
 function EmptyState() {
   const openNew = useIntegrationsStore((s) => s.select);
+  const manage = useCanManageCrm();
+  if (!manage)
+    return (
+      <div className="flex h-full flex-col items-center justify-center gap-3 p-6 text-center">
+        <PlugIcon className="text-muted-foreground size-8" />
+        <p className="text-muted-foreground mx-auto max-w-sm text-sm">
+          Nenhum CRM conectado ainda. Quando o administrador conectar, ele aparece aqui para a equipe toda.
+        </p>
+      </div>
+    );
   return (
     <div className="flex h-full flex-col items-center justify-center gap-3 p-6 text-center">
       <PlugIcon className="text-muted-foreground size-8" />

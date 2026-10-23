@@ -1,7 +1,7 @@
 {
   "name": "inspetor-emails",
   "private": true,
-  "version": "0.19.0",
+  "version": "0.20.0",
   "description": "Cliente de e-mail web com detecção de golpes, para rodar no servidor da própria empresa (Docker) ou na Vercel.",
   "type": "module",
   "engines": {
@@ -28,6 +28,7 @@
     "detector:baseline": "UPDATE_BASELINE=1 vitest run src/core/evaluation"
   },
   "dependencies": {
+    "@redis/client": "6.3.0",
     "fast-xml-parser": "^5.11.2",
     "imapflow": "^2.5.2",
     "jsqr": "1.4.0",

@@ -5,7 +5,7 @@ import { handleMailRequest } from '../../server/mail/handlers.js';
 /** Função da Vercel: POST /api/mail/<operação>. Toda a lógica fica em server/mail. */
 export default async function handler(req: VercelRequest, res: VercelResponse) {
   res.setHeader('Cache-Control', 'no-store');
-  const blocked = checkVercelRequest(req.method ?? 'GET', req.headers, req.socket?.remoteAddress);
+  const blocked = await checkVercelRequest(req.method ?? 'GET', req.headers, req.socket?.remoteAddress);
   if (blocked) {
     if (blocked.retryAfter) res.setHeader('Retry-After', String(blocked.retryAfter));
     res.status(blocked.status).json(blocked.body);

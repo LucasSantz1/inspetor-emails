@@ -6,7 +6,38 @@ sem aviso.
 
 ## [Não lançado]
 
-Próximos passos na [ROADMAP.md](ROADMAP.md) (R1 · Trabalho em equipe, Sprint 7).
+Próximos passos na [ROADMAP.md](ROADMAP.md) (R1 · Trabalho em equipe, Sprint 8).
+
+## [0.20.0] · 2026-10-23
+
+Sprint 7 da R1: PLT-09, PLT-10, INT-05 e SEC-09.
+
+### Adicionado
+
+- **E-mail novo na hora (PLT-09):** com o login da equipe, o servidor ouve a Caixa de Entrada (IMAP
+  IDLE) e avisa a tela por um canal de eventos (`/api/eventos`). A pasta se atualiza sozinha e o
+  cabeçalho mostra **ao vivo**; caiu, reconecta com espera crescente. O aviso não leva conteúdo.
+- **Análise em segundo plano (PLT-10):** leitura e regras num Web Worker, em lotes, com novas
+  tentativas (worker novo → uma mensagem por vez → leitura na página → "não analisada"). Cada
+  mensagem mostra o próprio estado. A lista desenha em páginas e cresce ao rolar. Mil e-mails:
+  nenhuma tarefa longa da análise na página (antes, ~0,2 s numa máquina rápida) e a aba Mensagens
+  abre em 0,2 s (antes, ~1 s travada).
+- **CRM da empresa (INT-05):** o administrador conecta uma vez e a equipe toda usa sem ver as
+  chaves, guardadas no servidor em cifra de envelope (entram na rotação). Quem usa manda só o id;
+  trocar o endereço da chave é recusado. Ver o token fica na trilha. As integrações do navegador do
+  administrador sobem sozinhas.
+- **Bloqueio entre réplicas (SEC-09):** contador de tentativas no Redis (`REDIS_URL`) ou no PostgreSQL,
+  com chaves em SHA-256; se cair, conta na memória da réplica. `/api/health` informa onde está.
+- Serviço `redis` opcional no `docker-compose.yml` (perfil `replicas`); Caddy sem compressão nem buffer
+  no canal de eventos.
+- Migração `0004_tentativas_e_crm` e [ADR-0014](docs/adr/0014-tempo-real-segundo-plano-e-crm-da-empresa.md).
+
+### Corrigido
+
+- Várias réplicas subindo juntas disputavam a mesma migração do banco (uma caía). As migrações agora
+  rodam numa transação com bloqueio do PostgreSQL.
+- Conta de e-mail desconectada em outro aparelho continuava aparecendo (com erro) neste navegador;
+  agora sai daqui também.
 
 ### Documentação
 

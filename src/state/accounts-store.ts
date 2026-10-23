@@ -128,11 +128,12 @@ export function createAccountsStore(accountsRepo: AccountRepository, foldersRepo
       },
 
       /**
-       * PLT-08: leva para o servidor as senhas que estavam neste navegador e traz as contas que a
-       * pessoa conectou em outro aparelho.
+       * PLT-08: leva para o servidor as senhas que estavam neste navegador, traz as contas que a
+       * pessoa conectou em outro aparelho e tira daqui as que ela desconectou em outro aparelho.
        */
       async syncServerAccounts() {
         let moved = 0;
+        const migrated = new Set<string>();
         try {
           const stored = await serverAccountsApi.mailAccounts();
           for (const a of get().accounts) {
@@ -140,6 +141,7 @@ export function createAccountsStore(accountsRepo: AccountRepository, foldersRepo
             const password = await accountsRepo.readPassword(a);
             const { id: serverId } = await serverAccountsApi.saveMailAccount(toServerInput(a, { password }));
             await accountsRepo.saveAccount(localInputOf(a, serverId), a.id);
+            migrated.add(serverId);
             moved++;
           }
           const known = new Set(
@@ -152,7 +154,23 @@ export function createAccountsStore(accountsRepo: AccountRepository, foldersRepo
             if (known.has(s.id)) continue;
             added.push((await accountsRepo.saveAccount(localInputFromServer(s))).id);
           }
-          if (moved || added.length) set({ accounts: await accountsRepo.listAccounts() });
+          // Desconectada em outro aparelho: a cópia daqui (pastas e mensagens) sai também.
+          const onServer = new Set(stored.map((s) => s.id));
+          const gone = get().accounts.filter(
+            (a) => a.serverId && !onServer.has(a.serverId) && !migrated.has(a.serverId),
+          );
+          for (const a of gone) await accountsRepo.deleteAccount(a.id);
+          if (gone.length) {
+            const active = folders().folders.find((f) => f.id === folders().activeFolderId);
+            if (gone.some((a) => a.id === active?.source?.accountId)) await folders().openFolder(null);
+            await folders().loadFolders();
+            toast.message(
+              gone.length === 1
+                ? `A conta ${gone[0]!.email} foi desconectada em outro aparelho`
+                : `${gone.length} contas foram desconectadas em outro aparelho`,
+            );
+          }
+          if (moved || added.length || gone.length) set({ accounts: await accountsRepo.listAccounts() });
           for (const id of added) await get().refreshMailboxes(id, { silent: true });
           if (moved)
             toast.success('Senhas dos e-mails protegidas no servidor', {

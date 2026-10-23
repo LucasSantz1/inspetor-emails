@@ -1,4 +1,5 @@
 import { createHash, timingSafeEqual } from 'node:crypto';
+import { createMemoryAttempts, type AttemptRule, type AttemptStore } from './attempts.js';
 
 /**
  * Portão do código de acesso da equipe: compara em tempo constante e bloqueia quem erra demais.
@@ -6,6 +7,9 @@ import { createHash, timingSafeEqual } from 'node:crypto';
  * Sem bloqueio, o limite geral (120 pedidos/min por IP) ainda permitiria ~170 mil tentativas por
  * dia de cada IP. Com ele, 10 erros em 15 minutos bloqueiam aquele IP por 15 minutos
  * (OWASP ASVS 5.0, V6 — proteção contra força bruta; ISO 27002:2022, controle 8.5).
+ *
+ * Com várias réplicas, o contador fica no Redis ou no PostgreSQL (SEC-09, `attempts.ts`): errar
+ * em réplicas diferentes soma do mesmo jeito.
  */
 
 export interface AccessGateOptions {
@@ -17,8 +21,10 @@ export interface AccessGateOptions {
   readonly windowMs?: number;
   readonly blockMs?: number;
   readonly now?: () => number;
-  /** Teto de IPs acompanhados ao mesmo tempo (memória limitada). */
+  /** Teto de IPs acompanhados ao mesmo tempo, quando o contador fica na memória. */
   readonly maxTracked?: number;
+  /** Onde contar as falhas (SEC-09). Padrão: memória desta réplica. */
+  readonly store?: AttemptStore;
 }
 
 export type AccessDecision =
@@ -34,11 +40,6 @@ export type AccessDecision =
       readonly event: 'codigo_ausente' | 'codigo_invalido' | 'bloqueado' | 'sem_codigo_configurado';
     };
 
-interface Track {
-  failures: number[];
-  blockedUntil: number;
-}
-
 const digest = (value: string) => createHash('sha256').update(value, 'utf8').digest();
 
 /** Comparação em tempo constante que também não revela o tamanho do código. */
@@ -47,41 +48,29 @@ export function sameSecret(provided: string, expected: string): boolean {
 }
 
 export interface AccessGate {
-  check(clientKey: string, provided: string | undefined): AccessDecision;
+  check(clientKey: string, provided: string | undefined): Promise<AccessDecision>;
 }
 
 export function createAccessGate(options: AccessGateOptions): AccessGate {
-  const maxFailures = options.maxFailures ?? 10;
-  const windowMs = options.windowMs ?? 15 * 60_000;
-  const blockMs = options.blockMs ?? 15 * 60_000;
-  const now = options.now ?? Date.now;
-  const maxTracked = options.maxTracked ?? 10_000;
-  const tracks = new Map<string, Track>();
-
-  function prune(t: number) {
-    if (tracks.size < maxTracked) return;
-    for (const [k, v] of tracks) {
-      if (v.blockedUntil <= t && v.failures.every((f) => t - f > windowMs)) tracks.delete(k);
-    }
-    // Ainda cheio: descarta os mais antigos (sem nunca soltar um IP bloqueado antes).
-    for (const [k, v] of tracks) {
-      if (tracks.size < maxTracked) break;
-      if (v.blockedUntil <= t) tracks.delete(k);
-    }
-  }
+  const rule: AttemptRule = {
+    max: options.maxFailures ?? 10,
+    windowMs: options.windowMs ?? 15 * 60_000,
+    blockMs: options.blockMs ?? 15 * 60_000,
+  };
+  const store = options.store ?? createMemoryAttempts(options.now, options.maxTracked ?? 10_000);
+  const key = (clientKey: string) => `codigo:${clientKey}`;
 
   return {
-    check(clientKey, provided) {
+    async check(clientKey, provided) {
       if (!options.required && !options.accessCode) return { ok: true };
-      const t = now();
-      const track = tracks.get(clientKey);
-      if (track && track.blockedUntil > t) {
+      const wait = await store.blocked(key(clientKey));
+      if (wait > 0) {
         return {
           ok: false,
           status: 429,
           code: 'RATE_LIMITED',
           message: 'Muitas tentativas com código errado. Aguarde alguns minutos e tente de novo.',
-          retryAfter: Math.ceil((track.blockedUntil - t) / 1000),
+          retryAfter: wait,
           event: 'bloqueado',
         };
       }
@@ -96,18 +85,10 @@ export function createAccessGate(options: AccessGateOptions): AccessGate {
       }
       if (provided && sameSecret(provided, options.accessCode)) {
         // Acertou: zera as falhas desse IP.
-        if (track) tracks.delete(clientKey);
+        await store.clear(key(clientKey));
         return { ok: true };
       }
-      prune(t);
-      const current = track ?? { failures: [], blockedUntil: 0 };
-      current.failures = current.failures.filter((f) => t - f <= windowMs);
-      current.failures.push(t);
-      if (current.failures.length >= maxFailures) {
-        current.blockedUntil = t + blockMs;
-        current.failures = [];
-      }
-      tracks.set(clientKey, current);
+      await store.fail(key(clientKey), rule);
       return {
         ok: false,
         status: 401,

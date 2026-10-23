@@ -106,6 +106,18 @@ describe('senhas de e-mail no servidor (PLT-08)', () => {
     expect(store.getState().accounts).toHaveLength(2);
   });
 
+  it('conta desconectada em outro aparelho sai deste navegador também', async () => {
+    useAuthStore.setState({ mode: 'login', user: USER });
+    const repo = new IndexedDbFolderRepository(`srv-${Math.random()}`, { kdfIterations: 1000 });
+    const store = createAccountsStore(repo, repo);
+    const account = await store.getState().saveAccount(base);
+    expect(await repo.getAccount(account.id)).toBeDefined();
+    stored = []; // o servidor não tem mais a conta
+    await store.getState().loadAccounts();
+    expect(await repo.getAccount(account.id)).toBeUndefined();
+    expect(store.getState().accounts).toHaveLength(0);
+  });
+
   it('auditor não abre a janela de escrever', () => {
     useAuthStore.setState({ mode: 'login', user: { ...USER, cargo: 'auditor' } });
     const repo = new IndexedDbFolderRepository(`srv-${Math.random()}`, { kdfIterations: 1000 });

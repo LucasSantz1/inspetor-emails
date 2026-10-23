@@ -75,6 +75,10 @@ português.
   auditoria** com tela: quem abriu, enviou e mudou o quê, sem guardar conteúdo.
 - **Senhas dos e-mails cifradas no servidor** (cifra de envelope, chave mestra fora do banco), com
   rotação da chave; as contas acompanham a pessoa em qualquer computador.
+- **E-mail novo na hora:** o servidor fica ouvindo a Caixa de Entrada (IMAP IDLE) e a tela atualiza
+  sozinha, com o selo "ao vivo"; caiu, reconecta sozinho.
+- **Várias réplicas:** com `REDIS_URL`, o bloqueio por tentativas vale para todas; sem ele, o banco
+  guarda as tentativas.
 - Liga com o PostgreSQL da empresa (`docker compose --profile equipe up -d`); sem banco, vale o
   código de acesso da equipe.
 - **Assinatura por conta** com a logo da empresa embutida na mensagem (nunca link externo) e
@@ -87,11 +91,15 @@ português.
   imóvel** num clique; "Inserir imóvel" na janela de escrita.
 - ImobiBrasil (imóveis e lead), Kenlo, Vista, Jetimob, qualquer CRM imobiliário pelo XML dos portais,
   HubSpot, Pipedrive, RD Station CRM, Bitrix24 e **API personalizada** para qualquer outro.
+- **CRM da empresa:** com o login da equipe, o administrador conecta uma vez e todos usam, sem ver as
+  chaves (cifradas no servidor).
 
 **Segurança no próprio app** ([docs/seguranca/](docs/seguranca/README.md))
 
 - **Cofre com senha:** e-mails, senhas e chaves de CRM cifrados neste navegador, com bloqueio
   automático por inatividade.
+- **A tela não trava:** a leitura e a análise rodam em segundo plano (Web Worker), com novas
+  tentativas; mil e-mails de uma vez sem congelar a tela.
 - **Configurações num lugar só** (engrenagem): Minha conta, Contas de e-mail, Equipe, Aparência,
   Integrações, Segurança e Sobre.
 - **Segurança** (nas configurações): o que precisa de atenção, o que está guardado, apagar análises antigas

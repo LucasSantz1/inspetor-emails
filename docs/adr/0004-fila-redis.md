@@ -1,6 +1,7 @@
 # 0004 · Fila em Redis para segundo plano e tempo real
 
-- Status: proposta (entra na R1, histórias PLT-09 e PLT-10)
+- Status: substituída em parte pela [0014](0014-tempo-real-segundo-plano-e-crm-da-empresa.md) (0.20):
+  sem BullMQ nem processo "worker" por enquanto; Redis opcional, só para várias réplicas.
 - Data: 2026-10-16
 
 ## Decisão

@@ -72,6 +72,22 @@ export const MessageListItem = memo(function MessageListItem({ email, selected, 
         <span className="flex flex-wrap items-center gap-1.5">
           <RiskBadge level={a.level} score={a.score} />
           <SenderChip email={email} />
+          {email.readStatus === 'falhou' && (
+            <span
+              className="risk-atencao rounded border border-(--c)/40 bg-(--cs) px-1.5 py-0.5 text-[11px] font-medium"
+              title="Não foi possível ler esta mensagem por completo. Abra com cuidado; o app tenta de novo na próxima abertura da pasta."
+            >
+              Não analisada
+            </span>
+          )}
+          {email.readStatus === 'recuperada' && (
+            <span
+              className="text-muted-foreground text-[11px]"
+              title="Lida sem a busca de QR Code nas imagens. O app tenta a leitura completa de novo na próxima abertura da pasta."
+            >
+              sem QR verificado
+            </span>
+          )}
           {p.attachments.length > 0 && (
             <span className="text-muted-foreground inline-flex items-center gap-0.5 text-xs" title="Anexos">
               <PaperclipIcon className="size-3" />

@@ -23,6 +23,7 @@ import { useAutoLock } from '@/features/security/use-auto-lock';
 import { SettingsDialog } from '@/features/settings/settings-dialog';
 import { AuthScreen, FirstPasswordScreen, OtherUserScreen } from '@/features/auth/auth-screen';
 import { useAuthStore } from '@/state/auth-store';
+import { useLiveMailStore } from '@/state/live-mail-store';
 
 export function App() {
   useApplyTheme();
@@ -57,6 +58,22 @@ export function App() {
     void loadAccounts();
     void loadIntegrations();
   }, [ready, loadFolders, loadAccounts, loadIntegrations]);
+
+  // PLT-09: com o login da equipe, o canal de eventos avisa e-mail novo na hora. Reabre quando muda
+  // a lista de contas guardadas no servidor (o servidor passa a vigiar a conta nova).
+  const serverAccounts = useAccountsStore((s) =>
+    s.accounts
+      .map((a) => a.serverId)
+      .filter(Boolean)
+      .sort()
+      .join(','),
+  );
+  useEffect(() => {
+    if (!ready || authMode !== 'login' || !serverAccounts) return;
+    const live = useLiveMailStore.getState();
+    live.start();
+    return () => live.stop();
+  }, [ready, authMode, serverAccounts]);
 
   if (!vault || authMode === 'carregando') return null;
   if (authMode === 'login' && (!user || user.trocarSenha || otherUser)) {

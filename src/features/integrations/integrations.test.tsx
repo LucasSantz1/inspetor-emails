@@ -5,6 +5,7 @@ import { useIntegrationsStore } from '@/state/integrations-store';
 import { CrmContactCard } from './crm-contact-card';
 import { SettingsDialog } from '@/features/settings/settings-dialog';
 import { useSettingsStore } from '@/state/settings-store';
+import { useAuthStore } from '@/state/auth-store';
 
 (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
 
@@ -264,5 +265,76 @@ describe('cartão do CRM no e-mail', () => {
     expect(el.textContent).toContain('12 98888-1111');
     expect(el.querySelector('a[href="https://app.hubspot.com/x"]')).not.toBeNull();
     expect(el.textContent).toContain('Buscar imóvel');
+  });
+});
+
+describe('CRM da empresa (INT-05)', () => {
+  const user = (cargo: 'admin' | 'corretor') => ({
+    id: 'u1',
+    nome: 'Pessoa',
+    usuario: 'pessoa',
+    email: null,
+    cargo,
+    empresa: 'Exemplo',
+    segundoFator: false,
+    trocarSenha: false,
+  });
+  const STORED = {
+    id: '11111111-1111-4111-8111-111111111111',
+    provider: 'custom',
+    label: 'CRM da matriz',
+    settings: { contactsUrl: 'https://crm.example/c?q={q}' },
+    secretKeys: ['headerValue'],
+    createdAt: 1,
+    updatedAt: 1,
+  };
+  afterEach(() => useAuthStore.setState({ mode: 'carregando', user: null }));
+
+  it('administrador: o que estava no navegador sobe para a empresa (com as chaves) e sai daqui', async () => {
+    const calls: { path: string; body: Record<string, unknown> }[] = [];
+    api((path, body) => {
+      calls.push({ path, body });
+      if (path === '/api/auth/integracao-crm-salvar') return { ok: true, data: { ...STORED, id: 'novo' } };
+      if (path === '/api/auth/integracoes-crm') return { ok: true, data: [STORED] };
+      return { ok: true, data: {} };
+    });
+    await useIntegrationsStore.getState().save({
+      provider: 'custom',
+      label: 'Local',
+      settings: { contactsUrl: 'https://crm.example/c?q={q}' },
+      secrets: { headerValue: 'Bearer local-123' },
+    });
+    useAuthStore.setState({ mode: 'login', user: user('admin') });
+    await act(async () => useIntegrationsStore.getState().load());
+
+    const up = calls.find((c) => c.path === '/api/auth/integracao-crm-salvar')!;
+    expect(up.body).toMatchObject({ provider: 'custom', secrets: { headerValue: 'Bearer local-123' } });
+    const list = useIntegrationsStore.getState().integrations;
+    expect(list).toHaveLength(1);
+    expect(list[0]).toMatchObject({ id: STORED.id, company: true });
+    // Ao usar, vai só o id: as chaves ficam no servidor.
+    calls.length = 0;
+    await useIntegrationsStore.getState().searchContacts('maria');
+    expect(calls[0]!.body).toEqual({
+      connection: { provider: 'custom', settings: {}, secrets: {}, integracaoServidor: STORED.id },
+      query: 'maria',
+    });
+    useIntegrationsStore.setState({ integrations: [] });
+  });
+
+  it('corretor vê o CRM da empresa só para usar: sem formulário, sem "Adicionar"', async () => {
+    api((path) =>
+      path === '/api/auth/integracoes-crm' ? { ok: true, data: [STORED] } : { ok: true, data: {} },
+    );
+    useAuthStore.setState({ mode: 'login', user: user('corretor') });
+    await act(async () => useIntegrationsStore.getState().load());
+    await act(async () => root.render(<SettingsDialog />));
+    await act(async () => useIntegrationsStore.getState().openDialog({ kind: 'edit', id: STORED.id }));
+    const text = document.body.textContent ?? '';
+    expect(text).toContain('Configurado pelo administrador para a empresa toda');
+    expect(text).not.toContain('Procurar CRM');
+    expect(document.getElementById('crm-field-headerValue')).toBeNull();
+    expect(buttonByText('Salvar')).toBeUndefined();
+    useIntegrationsStore.setState({ integrations: [] });
   });
 });

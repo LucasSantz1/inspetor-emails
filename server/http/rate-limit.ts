@@ -1,41 +1,21 @@
+import { createMemoryAttempts, type AttemptStore } from '../security/attempts.js';
+
 /**
- * Limite de pedidos por janela fixa de 1 minuto, em memória.
+ * Limite de pedidos por janela fixa de 1 minuto.
  *
- * Protege o código de acesso contra tentativas em massa e o servidor de e-mail contra abuso.
- * Com várias réplicas (release R3), este limite passa para o Redis; a interface continua a mesma.
+ * Protege o código de acesso contra tentativas em massa e o servidor de e-mail contra abuso. Com
+ * `REDIS_URL`, a contagem é compartilhada entre as réplicas (SEC-09); sem ela, vale por réplica.
  */
 export interface RateLimiter {
   /** Registra um pedido. Retorna quantos segundos esperar, ou 0 se o pedido pode seguir. */
-  hit(key: string): number;
+  hit(key: string): Promise<number>;
 }
 
 export function createRateLimiter(
   perMinute: number,
   now: () => number = Date.now,
   maxKeys = 10_000,
+  store: AttemptStore = createMemoryAttempts(now, maxKeys),
 ): RateLimiter {
-  const windowMs = 60_000;
-  const buckets = new Map<string, { start: number; count: number }>();
-  return {
-    hit(key) {
-      if (perMinute <= 0) return 0;
-      const t = now();
-      let bucket = buckets.get(key);
-      if (!bucket || t - bucket.start >= windowMs) {
-        if (!bucket && buckets.size >= maxKeys) {
-          // Limpa janelas vencidas; se ainda estiver cheio, descarta a mais antiga.
-          for (const [k, b] of buckets) if (t - b.start >= windowMs) buckets.delete(k);
-          if (buckets.size >= maxKeys) {
-            const oldest = buckets.keys().next();
-            if (!oldest.done) buckets.delete(oldest.value);
-          }
-        }
-        bucket = { start: t, count: 0 };
-        buckets.set(key, bucket);
-      }
-      bucket.count += 1;
-      if (bucket.count <= perMinute) return 0;
-      return Math.max(1, Math.ceil((bucket.start + windowMs - t) / 1000));
-    },
-  };
+  return { hit: (key) => store.hit(`pedidos:${key}`, perMinute, 60_000) };
 }

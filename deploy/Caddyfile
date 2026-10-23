@@ -1,7 +1,10 @@
 # Caddy: HTTPS automático (Let's Encrypt) na frente do app.
 # DOMAIN vem do .env. Com DOMAIN=localhost, o Caddy usa um certificado local de teste.
 {$DOMAIN:localhost} {
-	encode zstd gzip
+	# O canal de eventos (e-mail novo na hora) não pode ser comprimido: a compressão segura os
+	# avisos em buffer.
+	@comprimir not path /api/eventos
+	encode @comprimir zstd gzip
 
 	header {
 		Strict-Transport-Security "max-age=31536000; includeSubDomains"
@@ -18,6 +21,8 @@
 	reverse_proxy app:3000 {
 		health_uri /api/health
 		health_interval 30s
+		# Eventos (SSE) passam na hora, sem esperar o buffer.
+		flush_interval -1
 	}
 
 	log {

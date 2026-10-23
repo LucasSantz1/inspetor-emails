@@ -12,9 +12,22 @@ Internet ──443──▶ Caddy (HTTPS, certificado automático) ──▶ app
                                                             └─ /api/health
 ```
 
-Hoje o servidor não guarda dados: mensagens, análises e contas ficam no navegador de cada pessoa.
-Na release R1 entram PostgreSQL, Redis e o worker de tempo real; o `docker-compose.yml` já traz esses
-serviços comentados, e a imagem do app continua a mesma.
+Sem banco, o servidor não guarda dados: mensagens, análises e contas ficam no navegador de cada
+pessoa. Com o login da equipe (perfil `equipe`, PostgreSQL), o servidor guarda as pessoas, as contas
+de e-mail e o CRM da empresa (senhas e chaves cifradas), a trilha de auditoria e as tentativas de
+senha, e avisa e-mail novo na hora (IMAP IDLE). As mensagens e as análises continuam no navegador.
+
+### Várias réplicas (opcional)
+
+Para rodar mais de uma réplica do app atrás de um balanceador, suba o Redis
+(`docker compose --profile equipe --profile replicas up -d`) e defina `REDIS_URL=redis://redis:6379`
+no `.env`. O bloqueio por tentativas erradas e os pedidos por minuto passam a valer para todas as
+réplicas. As migrações do banco têm bloqueio: as réplicas podem subir juntas. `/api/health` informa
+onde ficam as tentativas (`"tentativas": "redis" | "postgres" | "memoria"`).
+
+O canal de eventos (`/api/eventos`) é uma conexão longa: o proxy não pode comprimir nem segurar em
+buffer. O `deploy/Caddyfile` do projeto já faz isso; em outro proxy (nginx), use
+`proxy_buffering off` nessa rota.
 
 ## Requisitos
 
@@ -184,7 +197,7 @@ WantedBy=multi-user.target
 
 | Release | O que entra no servidor                                                        |
 | ------- | ------------------------------------------------------------------------------ |
-| R1      | PostgreSQL, Redis, worker IMAP IDLE, cofre de senhas, GlitchTip                |
+| R1      | PostgreSQL, IMAP IDLE e Redis opcional (feitos na 0.20); GlitchTip             |
 | R2      | Backup diário testado, atualização com volta, relatórios agendados             |
 | R3      | 2 réplicas do app, métricas e alertas, logs para SIEM, instalação sem internet |
 | R4      | SSO e SCIM, várias empresas por servidor, Kubernetes com Helm                  |

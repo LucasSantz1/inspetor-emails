@@ -163,6 +163,9 @@ function DisplayMenu({ wide }: { wide: boolean }) {
   );
 }
 
+/** Linhas desenhadas por vez na lista (PLT-10). */
+const LIST_PAGE = 120;
+
 export function MessagesView({ emails }: { emails: readonly InspectedEmail[] }) {
   const { levelFilter, query, sort, selectedEmailId, setQuery, setSort, selectEmail } = useViewStore();
   const { grouped, readerPosition, listWidth, listHeight, setListWidth, setListHeight } = useLayoutStore();
@@ -173,6 +176,9 @@ export function MessagesView({ emails }: { emails: readonly InspectedEmail[] }) 
   const listRef = useRef<HTMLUListElement>(null);
   const wide = useMediaQuery('(min-width: 1024px)');
   const [collapsed, setCollapsed] = useState<ReadonlySet<string>>(new Set());
+  // PLT-10: com mil mensagens, desenhar todas as linhas de uma vez travava a tela (~0,7 s). A lista
+  // desenha em páginas e acrescenta a próxima quando o fim aparece (ou a seleção chega lá).
+  const [pages, setPages] = useState({ key: '', count: 1 });
 
   const visible = useMemo(
     () => filterAndSort(emails, { level: levelFilter, query, sort }),
@@ -194,6 +200,34 @@ export function MessagesView({ emails }: { emails: readonly InspectedEmail[] }) 
       c.emails.length > 1 && c.emails.some((e) => e.id === selectedEmailId) && !collapsed.has(c.id),
     [selectedEmailId, collapsed],
   );
+
+  const units = conversations ?? visible;
+  const pageKey = `${levelFilter}|${query}|${sort}|${grouped}|${emails.length}`;
+  const pageCount = pages.key === pageKey ? pages.count : 1;
+  const selectedIndex = useMemo(
+    () =>
+      selectedEmailId
+        ? conversations
+          ? conversations.findIndex((c) => c.emails.some((e) => e.id === selectedEmailId))
+          : visible.findIndex((e) => e.id === selectedEmailId)
+        : -1,
+    [conversations, visible, selectedEmailId],
+  );
+  const shown = Math.min(units.length, Math.max(pageCount * LIST_PAGE, selectedIndex + 1 + LIST_PAGE / 2));
+  const moreRef = useRef<HTMLLIElement>(null);
+  const showMore = useCallback(
+    () => setPages({ key: pageKey, count: Math.ceil(shown / LIST_PAGE) + 1 }),
+    [pageKey, shown],
+  );
+  useEffect(() => {
+    const el = moreRef.current;
+    if (!el || typeof IntersectionObserver === 'undefined') return;
+    const io = new IntersectionObserver((entries) => entries.some((e) => e.isIntersecting) && showMore(), {
+      rootMargin: '400px',
+    });
+    io.observe(el);
+    return () => io.disconnect();
+  }, [showMore, shown]);
 
   // Ordem do teclado: o que está visível na lista, de cima para baixo.
   const order = useMemo(() => {
@@ -322,24 +356,35 @@ export function MessagesView({ emails }: { emails: readonly InspectedEmail[] }) 
             onKeyDown={onKeyDown}
           >
             {conversations
-              ? conversations.map((c) => (
-                  <ConversationRow
-                    key={c.id}
-                    conversation={c}
-                    selectedId={selectedEmailId}
-                    expanded={isExpanded(c)}
-                    onSelect={select}
-                    onToggle={toggle}
-                  />
-                ))
-              : visible.map((e) => (
-                  <MessageListItem
-                    key={e.id}
-                    email={e}
-                    selected={e.id === selectedEmailId}
-                    onSelect={select}
-                  />
-                ))}
+              ? conversations
+                  .slice(0, shown)
+                  .map((c) => (
+                    <ConversationRow
+                      key={c.id}
+                      conversation={c}
+                      selectedId={selectedEmailId}
+                      expanded={isExpanded(c)}
+                      onSelect={select}
+                      onToggle={toggle}
+                    />
+                  ))
+              : visible
+                  .slice(0, shown)
+                  .map((e) => (
+                    <MessageListItem
+                      key={e.id}
+                      email={e}
+                      selected={e.id === selectedEmailId}
+                      onSelect={select}
+                    />
+                  ))}
+            {shown < units.length && (
+              <li ref={moreRef} className="p-1">
+                <Button variant="ghost" size="sm" className="w-full" onClick={showMore}>
+                  Mostrar mais ({(units.length - shown).toLocaleString('pt-BR')} restantes)
+                </Button>
+              </li>
+            )}
           </ul>
         ) : (
           <p className="text-muted-foreground p-8 text-center text-sm">

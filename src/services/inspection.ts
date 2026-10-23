@@ -1,10 +1,6 @@
 import {
-  extractImages,
-  qrFromText,
-  analyzeBatch,
   ENGINE_VERSION,
   normalizeText,
-  parseEmail,
   PARSER_VERSION,
   summarizeFolder,
   type Analysis,
@@ -21,7 +17,10 @@ import type {
   StoredMessage,
   StoredMessageMeta,
 } from '@/storage';
-import { createBrowserQrDecoder, type QrDecoder } from './qr-decoder';
+import type { QrDecoder } from './qr-decoder';
+import { createPageEngine, defaultEngine, type AnalysisEngine, type ReadStatus } from './analysis/engine';
+
+export { withQrCodes } from './analysis/read';
 
 /** Um e-mail pronto para a interface: metadados guardados + leitura + análise. */
 export interface InspectedEmail {
@@ -31,15 +30,17 @@ export interface InspectedEmail {
   readonly analysis: Analysis;
   /** Texto pré-normalizado para a busca. */
   readonly searchText: string;
+  /**
+   * PLT-10: só aparece quando a leitura não foi a normal — `recuperada` (lida sem a busca de QR
+   * Code) ou `falhou` (não deu para ler; abra com cuidado).
+   */
+  readonly readStatus?: Exclude<ReadStatus, 'pronta'>;
 }
 
 export interface InspectionProgress {
   readonly done: number;
   readonly total: number;
 }
-
-const YIELD_EVERY_MS = 24;
-const yieldToBrowser = () => new Promise<void>((resolve) => setTimeout(resolve, 0));
 
 function searchTextOf(p: ParsedEmail, fileName: string): string {
   return normalizeText(
@@ -48,37 +49,35 @@ function searchTextOf(p: ParsedEmail, fileName: string): string {
 }
 
 /**
- * Lê e analisa as mensagens de uma pasta. Cede o controle ao navegador
- * periodicamente para a interface não travar em lotes grandes.
+ * Lê e analisa mensagens soltas, no Web Worker de análise quando há (PLT-10), sem travar a tela.
  */
 export async function inspectMessages(
   messages: readonly StoredMessage[],
-  options: { onProgress?: (p: InspectionProgress) => void; signal?: AbortSignal } = {},
+  options: {
+    onProgress?: (p: InspectionProgress) => void;
+    signal?: AbortSignal;
+    engine?: AnalysisEngine;
+  } = {},
 ): Promise<InspectedEmail[]> {
-  const parsed: ParsedEmail[] = [];
-  let lastYield = performance.now();
-  for (const [i, message] of messages.entries()) {
-    options.signal?.throwIfAborted();
-    parsed.push(parseEmail(new Uint8Array(message.raw), message.fileName));
-    if (performance.now() - lastYield > YIELD_EVERY_MS) {
-      options.onProgress?.({ done: i + 1, total: messages.length });
-      await yieldToBrowser();
-      lastYield = performance.now();
-    }
-  }
+  const engine = options.engine ?? defaultEngine();
+  const read = await engine.read(
+    messages.map((m) => ({ id: m.id, raw: m.raw, fileName: m.fileName })),
+    { signal: options.signal, onProgress: options.onProgress, qr: false },
+  );
   options.signal?.throwIfAborted();
-  const analyses = analyzeBatch(parsed);
-  options.onProgress?.({ done: messages.length, total: messages.length });
-
+  const parsed = messages.map((m) => read.get(m.id)!.parsed);
+  const analyses = await engine.analyze(parsed, { ageDays: {} }, options.signal);
   return messages.map((message, i) => {
     const { raw: _raw, ...meta } = message;
-    const p = parsed[i] as ParsedEmail;
+    const p = parsed[i]!;
+    const status = read.get(message.id)!.status;
     return {
       id: message.id,
       meta,
       parsed: p,
-      analysis: analyses[i] as Analysis,
+      analysis: analyses[i]!,
       searchText: searchTextOf(p, message.fileName),
+      ...(status !== 'pronta' ? { readStatus: status } : {}),
     };
   });
 }
@@ -87,30 +86,6 @@ export function countLevels(emails: readonly InspectedEmail[]): LevelCounts {
   const counts: LevelCounts = {};
   for (const e of emails) counts[e.analysis.level] = (counts[e.analysis.level] ?? 0) + 1;
   return counts;
-}
-
-/* ---------------- SEG-08: QR Codes nas imagens ---------------- */
-
-let browserDecoder: QrDecoder | null | undefined;
-const defaultDecoder = () =>
-  browserDecoder === undefined ? (browserDecoder = createBrowserQrDecoder()) : browserDecoder;
-
-/** Lê os QR Codes das imagens e guarda junto da leitura. Falha não impede a análise. */
-export async function withQrCodes(
-  parsed: ParsedEmail,
-  raw: Uint8Array,
-  decoder: QrDecoder,
-): Promise<ParsedEmail> {
-  if (!parsed.attachments.length && !parsed.inlineImageCount && !/data:image\//i.test(parsed.html))
-    return parsed;
-  try {
-    const images = extractImages(raw);
-    if (!images.length) return parsed;
-    const decoded = await decoder(images);
-    return decoded.length ? { ...parsed, qrCodes: decoded.map((d) => qrFromText(d.text, d.source)) } : parsed;
-  } catch {
-    return parsed;
-  }
 }
 
 /* ---------------- PLT-03: abrir pastas sem reprocessar ---------------- */
@@ -123,6 +98,9 @@ export interface InspectionStats {
   readonly reused: number;
   /** A análise foi refeita (mensagens, regras ou fatos mudaram)? */
   readonly analyzed: boolean;
+  /** PLT-10: lidas pelo plano B (sem QR) e as que não deu para ler. Não ficam guardadas. */
+  readonly recovered: number;
+  readonly failed: number;
 }
 
 export interface FolderInspection {
@@ -183,6 +161,8 @@ export interface InspectFolderOptions {
   readonly qrDecoder?: QrDecoder | null;
   /** Tipo da pasta para o resumo de remetentes (enviados conta destinatários; spam, alertas). */
   readonly kind?: FolderKind;
+  /** Onde ler e analisar (PLT-10). Padrão: Web Worker, ou a página se não houver. */
+  readonly engine?: AnalysisEngine;
 }
 
 /**
@@ -204,30 +184,34 @@ export async function inspectFolder(
     return !r || r.sha256 !== m.sha256 || r.parserVersion !== PARSER_VERSION;
   });
   const fresh: CachedReading[] = [];
-  const decoder = options.qrDecoder === undefined ? defaultDecoder() : options.qrDecoder;
+  const status = new Map<string, Exclude<ReadStatus, 'pronta'>>();
+  // Leitor de QR trocado (testes): lê na página com ele.
+  const engine = options.engine ?? (options.qrDecoder !== undefined ? createPageEngine() : defaultEngine());
   if (stale.length) {
     const bytes = await repo.getMessageBytes(stale.map((m) => m.id));
-    let lastYield = performance.now();
-    for (const [i, meta] of stale.entries()) {
-      options.signal?.throwIfAborted();
+    const items = stale.flatMap((meta) => {
       const raw = bytes.get(meta.id);
-      if (!raw) continue;
-      const bytesOf = new Uint8Array(raw);
-      let parsedNow = parseEmail(bytesOf, meta.fileName);
-      if (decoder) parsedNow = await withQrCodes(parsedNow, bytesOf, decoder);
+      return raw ? [{ id: meta.id, raw, fileName: meta.fileName }] : [];
+    });
+    const read = await engine.read(items, {
+      signal: options.signal,
+      onProgress: options.onProgress,
+      qr: options.qrDecoder !== null,
+      ...(options.qrDecoder !== undefined ? { qrDecoder: options.qrDecoder } : {}),
+    });
+    for (const meta of stale) {
+      const outcome = read.get(meta.id);
+      if (!outcome) continue;
       const reading: CachedReading = {
         id: meta.id,
         sha256: meta.sha256,
         parserVersion: PARSER_VERSION,
-        parsed: parsedNow,
+        parsed: outcome.parsed,
       };
       readings.set(meta.id, reading);
-      fresh.push(reading);
-      if (performance.now() - lastYield > YIELD_EVERY_MS) {
-        options.onProgress?.({ done: i + 1, total: stale.length });
-        await yieldToBrowser();
-        lastYield = performance.now();
-      }
+      // Só a leitura completa fica guardada; as outras são tentadas de novo na próxima abertura.
+      if (outcome.status === 'pronta') fresh.push(reading);
+      else status.set(meta.id, outcome.status);
     }
   }
   options.signal?.throwIfAborted();
@@ -245,12 +229,13 @@ export async function inspectFolder(
   const parsed = present.map((m) => readings.get(m.id)!.parsed);
 
   let analyses: Analysis[];
-  const reuse = cached?.key === key && present.every((m) => cached.analyses[m.id]);
+  const reuse = !status.size && cached?.key === key && present.every((m) => cached.analyses[m.id]);
   if (reuse) {
     analyses = present.map((m) => cached.analyses[m.id]!);
   } else {
-    analyses = analyzeBatch(parsed, { facts });
+    analyses = await engine.analyze(parsed, facts, options.signal);
   }
+  options.signal?.throwIfAborted();
 
   const kind = options.kind ?? 'normal';
   const keepSenders = reuse && cached?.senders && cached.sendersKind === kind;
@@ -277,14 +262,24 @@ export async function inspectFolder(
   options.onProgress?.({ done: stale.length, total: stale.length });
 
   return {
-    emails: present.map((meta, i) => ({
-      id: meta.id,
-      meta,
-      parsed: parsed[i]!,
-      analysis: analyses[i]!,
-      searchText: searchTextOf(parsed[i]!, meta.fileName),
-    })),
-    stats: { parsed: fresh.length, reused: present.length - fresh.length, analyzed: !reuse },
+    emails: present.map((meta, i) => {
+      const s = status.get(meta.id);
+      return {
+        id: meta.id,
+        meta,
+        parsed: parsed[i]!,
+        analysis: analyses[i]!,
+        searchText: searchTextOf(parsed[i]!, meta.fileName),
+        ...(s ? { readStatus: s } : {}),
+      };
+    }),
+    stats: {
+      parsed: fresh.length + status.size,
+      reused: present.length - fresh.length - status.size,
+      analyzed: !reuse,
+      recovered: [...status.values()].filter((v) => v === 'recuperada').length,
+      failed: [...status.values()].filter((v) => v === 'falhou').length,
+    },
     domains,
     senders,
   };

@@ -33,6 +33,7 @@ import { buildCsv, downloadText, safeFileName } from '@/services/export';
 import type { InspectedEmail } from '@/services/inspection';
 import { protocolOf } from '@/services/mail/connection';
 import { useAccountsStore } from '@/state/accounts-store';
+import { useLiveMailStore } from '@/state/live-mail-store';
 import type { Folder } from '@/storage';
 import { mailboxIcon } from './mailbox-icon';
 
@@ -50,6 +51,9 @@ export function RemoteFolderHeader({
   const [listOpen, setListOpen] = useState(false);
   const [confirmJunk, setConfirmJunk] = useState(false);
   const Icon = mailboxIcon(source.specialUse);
+  const live = useLiveMailStore((s) =>
+    source.path.toUpperCase() === 'INBOX' && account?.serverId ? s.accounts[account.serverId] : undefined,
+  );
 
   const scams = useMemo(() => emails.filter((e) => e.analysis.level === 'golpe'), [emails]);
   const canMoveToJunk = scams.length > 0 && source.specialUse !== 'junk' && source.specialUse !== 'trash';
@@ -70,6 +74,22 @@ export function RemoteFolderHeader({
             {account?.email} · {pluralize(folder.messageCount, 'mensagem', 'mensagens')} neste navegador
             {source.serverTotal !== null && ` de ${source.serverTotal.toLocaleString('pt-BR')} no servidor`} ·
             atualizado {formatRelative(source.lastSyncAt)}
+            {live === 'ouvindo' && (
+              <span
+                className="ml-2 inline-flex items-center gap-1 align-middle text-xs font-medium text-emerald-700 dark:text-emerald-400"
+                title="E-mails novos aparecem aqui na hora, sem precisar atualizar."
+              >
+                <span className="size-1.5 animate-pulse rounded-full bg-current" aria-hidden /> ao vivo
+              </span>
+            )}
+            {live === 'reconectando' && (
+              <span
+                className="text-muted-foreground ml-2 text-xs"
+                title="O servidor está reconectando à caixa."
+              >
+                · reconectando…
+              </span>
+            )}
           </p>
         </div>
         <div className="flex shrink-0 flex-wrap gap-2">

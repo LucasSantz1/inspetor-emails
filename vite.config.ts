@@ -17,6 +17,8 @@ export default defineConfig(({ mode }) => {
     // Versão do app nos relatórios de erro (PLT-04).
     define: { __APP_VERSION__: JSON.stringify(process.env.APP_VERSION || pkg.version) },
     resolve: { alias: { '@': path.resolve(import.meta.dirname, './src') } },
+    // Web Worker de análise (PLT-10) como módulo: carrega o jsQR sob demanda, como a página.
+    worker: { format: 'es' },
     build: {
       target: 'es2022',
       // Gera os mapas sem apontá-los no código; o servidor próprio não os serve ao público.

@@ -43,11 +43,11 @@ describe('análise guardada (PLT-03)', () => {
     await addEmails(repo, folder.id, EMAILS);
 
     const first = await inspectFolder(repo, folder.id);
-    expect(first.stats).toEqual({ parsed: 3, reused: 0, analyzed: true });
+    expect(first.stats).toEqual({ parsed: 3, reused: 0, analyzed: true, recovered: 0, failed: 0 });
     expect(first.emails.map((e) => e.parsed.subject)).toContain(SUBJECT);
 
     const second = await inspectFolder(repo, folder.id);
-    expect(second.stats).toEqual({ parsed: 0, reused: 3, analyzed: false });
+    expect(second.stats).toEqual({ parsed: 0, reused: 3, analyzed: false, recovered: 0, failed: 0 });
     expect(second.emails.map((e) => e.analysis.level)).toEqual(first.emails.map((e) => e.analysis.level));
     // datas voltam como Date
     expect(second.emails[0]!.parsed.date).toBeInstanceOf(Date);
@@ -60,7 +60,7 @@ describe('análise guardada (PLT-03)', () => {
     await inspectFolder(repo, folder.id);
     await addEmails(repo, folder.id, [{ from: 'Bia <bia@cliente.com.br>', subject: 'Chaves', text: 'Oi' }]);
     const r = await inspectFolder(repo, folder.id);
-    expect(r.stats).toEqual({ parsed: 1, reused: 3, analyzed: true });
+    expect(r.stats).toEqual({ parsed: 1, reused: 3, analyzed: true, recovered: 0, failed: 0 });
   });
 
   it('regras novas (outra chave) refazem só a análise; leitor novo relê a mensagem', async () => {
@@ -71,7 +71,13 @@ describe('análise guardada (PLT-03)', () => {
 
     const cached = (await repo.getAnalyses(folder.id))!;
     await repo.putAnalyses(folder.id, { ...cached, key: 'versao-antiga-das-regras' });
-    expect((await inspectFolder(repo, folder.id)).stats).toEqual({ parsed: 0, reused: 3, analyzed: true });
+    expect((await inspectFolder(repo, folder.id)).stats).toEqual({
+      parsed: 0,
+      reused: 3,
+      analyzed: true,
+      recovered: 0,
+      failed: 0,
+    });
 
     const old = (await repo.getReadings(folder.id)).get(first.emails[0]!.id)!;
     await repo.putReadings(folder.id, [{ ...old, parserVersion: 0 }]);
@@ -107,7 +113,13 @@ describe('análise guardada (PLT-03)', () => {
     expect(dump).not.toContain('Proposta confidencial');
     expect(dump).not.toContain('golpe-banco');
 
-    expect((await inspectFolder(repo, folder.id)).stats).toEqual({ parsed: 0, reused: 3, analyzed: false });
+    expect((await inspectFolder(repo, folder.id)).stats).toEqual({
+      parsed: 0,
+      reused: 3,
+      analyzed: false,
+      recovered: 0,
+      failed: 0,
+    });
     await repo.lockVault();
     await expect(inspectFolder(repo, folder.id)).rejects.toBeInstanceOf(VaultLockedError);
   });
@@ -122,7 +134,7 @@ describe('análise guardada (PLT-03)', () => {
       now,
       domains: { 'lojanova.com.br': { createdAt: '2026-10-15T12:00:00Z', checkedAt: now } },
     });
-    expect(r.stats).toEqual({ parsed: 0, reused: 3, analyzed: true });
+    expect(r.stats).toEqual({ parsed: 0, reused: 3, analyzed: true, recovered: 0, failed: 0 });
     const loja = r.emails.find((e) => e.parsed.from.domain === 'lojanova.com.br')!;
     const signal = loja.analysis.signals.find((s) => s.ruleId === 'new-domain')!;
     expect(signal.message).toContain('registrado há 3 dias');

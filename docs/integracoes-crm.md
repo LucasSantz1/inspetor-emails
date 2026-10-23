@@ -143,11 +143,27 @@ Use quando o seu CRM tem uma API JSON de busca e ainda não tem conector dedicad
 
 Preços aceitam `450000`, `450000.00`, `450.000,00` ou `R$ 450.000`.
 
+## CRM da empresa (com o login da equipe)
+
+Com o [login da equipe](login-da-equipe.md) ligado, o CRM é **da empresa**: o **administrador**
+conecta uma vez em **Configurações → Integrações** e todo mundo usa — corretores, gestores e auditores
+veem o cliente e buscam imóveis sem nunca ver uma chave. Na lista, cada integração mostra
+**Empresa** (no servidor) ou **Só aqui** (deste navegador, de antes do login).
+
+- As chaves ficam no servidor em **cifra de envelope** (chave própria por integração, cifrada pela
+  `APP_MASTER_KEY`), amarradas à empresa, e entram na rotação (`npm run chaves:rotacionar`).
+- Para usar, o navegador manda só o id da integração; o servidor monta a conexão. Quem não é
+  administrador não consegue trocar o endereço para onde a chave vai (o servidor recusa).
+- Só o administrador adiciona, troca chaves, gera o token do ImobiBrasil e vê o token guardado — e ver
+  o token fica na [trilha de auditoria](login-da-equipe.md#trilha-de-auditoria).
+- O que já estava conectado no navegador do administrador sobe sozinho para a empresa (com as chaves)
+  na primeira entrada depois da atualização, e sai do navegador.
+
 ## Segurança e privacidade
 
-- **Chaves cifradas no navegador** (AES-GCM 256, mesma chave não exportável das senhas de e-mail). Vão ao
-  servidor do app só na hora da busca, por HTTPS, e **nunca são gravadas** nem aparecem em registros ou
-  mensagens de erro.
+- **Chaves cifradas** — com o login da equipe, no servidor (veja acima); sem ele, no navegador
+  (AES-GCM 256, mesma chave não exportável das senhas de e-mail), indo ao servidor do app só na hora
+  da busca. Nunca aparecem em registros ou mensagens de erro.
 - **Só leitura sempre que possível:** crie tokens com permissão apenas de leitura de contatos/imóveis
   (HubSpot: `crm.objects.contacts.read`; Bitrix24: só "CRM").
 - **Proteção contra SSRF:** endereços informados pelo usuário (XML, API personalizada, Vista, Bitrix24)
@@ -164,8 +180,8 @@ Preços aceitam `450000`, `450000.00`, `450.000,00` ou `R$ 450.000`.
 
 ## Limitações de hoje
 
-- As integrações ficam salvas **no navegador de quem conectou**. Cada pessoa da equipe conecta a sua — ou
-  espera a R1, quando o administrador configura uma vez para todos (o servidor guarda as chaves no cofre).
+- Sem o login da equipe (modo código de acesso), as integrações ficam **no navegador de quem conectou**:
+  cada pessoa conecta a sua. Com o login, o administrador configura uma vez para todos (veja acima).
 - Busca de clientes por e-mail exato (o remetente) e por nome; ainda não cria nem edita contatos, exceto o
   lead do ImobiBrasil.
 - Não registra a conversa no histórico do cliente no CRM (planejado: "registrar e-mail no CRM").

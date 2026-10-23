@@ -76,6 +76,26 @@ export interface TemporaryAccess {
   readonly senhaTemporaria: string;
 }
 
+/** Integração de CRM da empresa (INT-05), como o servidor devolve: sem os segredos. */
+export interface StoredCrmIntegration {
+  readonly id: string;
+  readonly provider: string;
+  readonly label: string;
+  readonly settings: Record<string, string>;
+  readonly secretKeys: string[];
+  readonly createdAt: number;
+  readonly updatedAt: number;
+}
+
+export interface StoredCrmIntegrationInput {
+  readonly id?: string;
+  readonly provider: string;
+  readonly label: string;
+  readonly settings: Readonly<Record<string, string>>;
+  readonly secrets?: Readonly<Record<string, string>>;
+  readonly clearSecrets?: readonly string[];
+}
+
 export class AuthApiError extends MailApiError {}
 
 async function call<T>(op: string, body?: unknown): Promise<T> {
@@ -136,6 +156,12 @@ export const authApi = {
   mailAccounts: () => call<StoredMailAccount[]>('contas-email', {}),
   saveMailAccount: (input: StoredMailAccountInput) => call<{ id: string }>('conta-email-salvar', input),
   removeMailAccount: (id: string) => call('conta-email-remover', { id }),
+  crmIntegrations: () => call<StoredCrmIntegration[]>('integracoes-crm', {}),
+  saveCrmIntegration: (input: StoredCrmIntegrationInput) =>
+    call<StoredCrmIntegration>('integracao-crm-salvar', input),
+  removeCrmIntegration: (id: string) => call('integracao-crm-remover', { id }),
+  revealCrmSecret: (id: string, campo: string) =>
+    call<{ valor: string | null }>('integracao-crm-chave', { id, campo }),
 };
 
 /** Sugestão de usuário a partir do nome: "Ana Souza" → "ana.souza". */

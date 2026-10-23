@@ -4,7 +4,7 @@
  *
  * | Cargo         | Para quem                       | O que pode                                          |
  * | ------------- | ------------------------------- | --------------------------------------------------- |
- * | Administrador | dono, TI                        | tudo, inclusive mudar cargos                        |
+ * | Administrador | dono, TI                        | tudo, inclusive mudar cargos e conectar o CRM       |
  * | Gestor        | quem coordena a equipe          | e-mail e CRM; cadastra corretores e auditores; vê a trilha |
  * | Corretor      | quem atende os clientes         | e-mail e CRM do dia a dia                           |
  * | Auditor       | conferência, jurídico, LGPD     | só consulta: lê e vê a trilha; não envia nem altera |
@@ -40,6 +40,8 @@ export type Permissao =
   | 'crm.consultar'
   /** Gravar no CRM (cadastrar cliente/lead). */
   | 'crm.gravar'
+  /** Conectar o CRM da empresa, trocar chaves e ver o token guardado (INT-05). */
+  | 'crm.integracoes'
   /** Ver a lista da equipe. */
   | 'equipe.ver'
   /** Cadastrar, gerar nova senha, desligar duas etapas e desativar pessoas (dentro do que o cargo alcança). */
@@ -59,6 +61,7 @@ const REGRAS: Record<Permissao, readonly Cargo[]> = {
   'email.contas': TODOS,
   'crm.consultar': TODOS,
   'crm.gravar': QUEM_TRABALHA,
+  'crm.integracoes': ['admin'],
   'equipe.ver': ['admin', 'gestor'],
   'equipe.gerir': ['admin', 'gestor'],
   'equipe.cargos': ['admin'],
@@ -93,7 +96,7 @@ export const PERMISSAO_DA_ROTA: Record<string, Permissao> = {
   'crm/contacts': 'crm.consultar',
   'crm/properties': 'crm.consultar',
   'crm/lead': 'crm.gravar',
-  'crm/imobibrasil-token': 'crm.consultar',
+  'crm/imobibrasil-token': 'crm.integracoes',
 };
 
 export const MENSAGEM_SEM_PERMISSAO: Record<Permissao, string> = {
@@ -103,6 +106,7 @@ export const MENSAGEM_SEM_PERMISSAO: Record<Permissao, string> = {
   'email.contas': 'Seu cargo não permite conectar contas de e-mail.',
   'crm.consultar': 'Seu cargo não permite consultar o CRM.',
   'crm.gravar': 'Seu cargo (auditor) só consulta: não cadastra clientes no CRM.',
+  'crm.integracoes': 'Só administradores conectam o CRM da empresa.',
   'equipe.ver': 'Só administradores e gestores veem a equipe.',
   'equipe.gerir': 'Só administradores e gestores cuidam da equipe.',
   'equipe.cargos': 'Só administradores mudam cargos.',

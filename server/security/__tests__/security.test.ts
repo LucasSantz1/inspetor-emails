@@ -70,36 +70,37 @@ afterEach(async () => {
 });
 
 describe('A07 · força bruta no código de acesso', () => {
-  it('bloqueia o IP depois de 10 erros em 15 minutos, mesmo que acerte depois', () => {
+  it('bloqueia o IP depois de 10 erros em 15 minutos, mesmo que acerte depois', async () => {
     let t = 0;
     const gate = createAccessGate({ accessCode: CODE, required: true, now: () => t });
-    for (let i = 0; i < 9; i++) expect(gate.check('1.2.3.4', `errado-${i}`)).toMatchObject({ status: 401 });
-    expect(gate.check('1.2.3.4', 'errado-10')).toMatchObject({ status: 401 });
-    const blocked = gate.check('1.2.3.4', CODE);
+    for (let i = 0; i < 9; i++)
+      expect(await gate.check('1.2.3.4', `errado-${i}`)).toMatchObject({ status: 401 });
+    expect(await gate.check('1.2.3.4', 'errado-10')).toMatchObject({ status: 401 });
+    const blocked = await gate.check('1.2.3.4', CODE);
     expect(blocked).toMatchObject({ ok: false, status: 429, event: 'bloqueado' });
     if (!blocked.ok) expect(blocked.retryAfter).toBe(900);
     // Outro IP continua livre.
-    expect(gate.check('5.6.7.8', CODE)).toEqual({ ok: true });
+    expect(await gate.check('5.6.7.8', CODE)).toEqual({ ok: true });
     t += 15 * 60_000 + 1;
-    expect(gate.check('1.2.3.4', CODE)).toEqual({ ok: true });
+    expect(await gate.check('1.2.3.4', CODE)).toEqual({ ok: true });
   });
 
-  it('acertar zera as falhas; erros antigos saem da janela', () => {
+  it('acertar zera as falhas; erros antigos saem da janela', async () => {
     let t = 0;
     const gate = createAccessGate({ accessCode: CODE, required: true, now: () => t });
-    for (let i = 0; i < 9; i++) gate.check('ip', 'x');
-    expect(gate.check('ip', CODE)).toEqual({ ok: true });
-    for (let i = 0; i < 9; i++) gate.check('ip', 'x');
+    for (let i = 0; i < 9; i++) await gate.check('ip', 'x');
+    expect(await gate.check('ip', CODE)).toEqual({ ok: true });
+    for (let i = 0; i < 9; i++) await gate.check('ip', 'x');
     t += 16 * 60_000;
-    expect(gate.check('ip', 'x')).toMatchObject({ status: 401 });
+    expect(await gate.check('ip', 'x')).toMatchObject({ status: 401 });
   });
 
-  it('não guarda IPs sem limite (memória) e nunca solta um bloqueado para abrir espaço', () => {
+  it('não guarda IPs sem limite (memória) e nunca solta um bloqueado para abrir espaço', async () => {
     const gate = createAccessGate({ accessCode: CODE, required: true, maxTracked: 50, maxFailures: 2 });
-    gate.check('alvo', 'x');
-    gate.check('alvo', 'x');
-    for (let i = 0; i < 500; i++) gate.check(`ip-${i}`, 'x');
-    expect(gate.check('alvo', CODE)).toMatchObject({ status: 429 });
+    await gate.check('alvo', 'x');
+    await gate.check('alvo', 'x');
+    for (let i = 0; i < 500; i++) await gate.check(`ip-${i}`, 'x');
+    expect(await gate.check('alvo', CODE)).toMatchObject({ status: 429 });
   });
 
   it('compara em tempo constante sem depender do tamanho', () => {

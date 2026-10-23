@@ -8,10 +8,13 @@ import { createDb, createPgDriver, type Db } from '../db/db.js';
 import { migrate } from '../db/migrate.js';
 import { parseKeyList, parseMasterKey, type Keyring } from './crypto.js';
 import { createAuthService, type AuthService } from './service.js';
+import { createAttemptsFromEnv, type AttemptStore } from '../security/attempts.js';
 
 export interface AuthSetup {
   readonly auth: AuthService;
   readonly db: Db;
+  /** Contador de tentativas (SEC-09): Redis com REDIS_URL, senão o próprio banco. */
+  readonly attempts: AttemptStore;
   readonly migrations: string[];
   readonly ephemeralKey: boolean;
 }
@@ -30,7 +33,10 @@ export function authConfigProblems(env: NodeJS.ProcessEnv, production: boolean):
   return problems;
 }
 
-export async function createAuthFromEnv(env: NodeJS.ProcessEnv = process.env): Promise<AuthSetup | null> {
+export async function createAuthFromEnv(
+  env: NodeJS.ProcessEnv = process.env,
+  onAttemptsError: (error: unknown) => void = () => {},
+): Promise<AuthSetup | null> {
   const url = env.DATABASE_URL?.trim();
   if (!url) return null;
   let masterKey = parseMasterKey(env.APP_MASTER_KEY);
@@ -40,5 +46,12 @@ export async function createAuthFromEnv(env: NodeJS.ProcessEnv = process.env): P
   const keyring: Keyring = { current: masterKey, previous: parseKeyList(env.APP_MASTER_KEY_ANTERIOR) };
   const db = createDb(await createPgDriver(url));
   const migrations = await migrate(db);
-  return { auth: createAuthService(db, { masterKey, keyring }), db, migrations, ephemeralKey };
+  const attempts = await createAttemptsFromEnv(env, db, onAttemptsError);
+  return {
+    auth: createAuthService(db, { masterKey, keyring, attempts }),
+    db,
+    attempts,
+    migrations,
+    ephemeralKey,
+  };
 }
