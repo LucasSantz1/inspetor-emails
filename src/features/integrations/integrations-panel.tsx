@@ -29,6 +29,7 @@ import {
   type CrmProviderInfo,
 } from '@/shared/crm-providers';
 import type { Integration } from '@/storage';
+import { ImobiBrasilToken } from './imobibrasil-token';
 import { useIntegrationsStore } from '@/state/integrations-store';
 
 const CATEGORY_ORDER: CrmCategory[] = ['imobiliario', 'geral', 'universal'];
@@ -210,20 +211,23 @@ function ProviderForm({ provider, integration }: { provider: CrmProviderInfo; in
   const [testState, setTestState] = useState<TestState>({ status: 'idle' });
   const [saving, setSaving] = useState(false);
   const [confirmRemove, setConfirmRemove] = useState(false);
+  /** Segredos que a pessoa removeu na tela (ex.: o token da API). */
+  const [clearedToken, setClearedToken] = useState(false);
 
-  const basic = provider.fields.filter((f) => !f.advanced);
-  const advanced = provider.fields.filter((f) => f.advanced);
+  const basic = provider.fields.filter((f) => !f.advanced && !f.hidden);
+  const advanced = provider.fields.filter((f) => f.advanced && !f.hidden);
   const advancedFilled = advanced.some((f) => values[f.key] || integration?.secretKeys.includes(f.key));
 
-  const input = () => {
+  const input = (patch: Record<string, string> = {}) => {
     const settings: Record<string, string> = {};
     const secrets: Record<string, string> = {};
     for (const f of provider.fields) {
-      const v = values[f.key] ?? '';
+      const v = patch[f.key] ?? values[f.key] ?? '';
       if (f.kind === 'secret') secrets[f.key] = v;
       else settings[f.key] = v;
     }
-    return { provider: provider.id, label, settings, secrets };
+    const clearSecrets = clearedToken && !patch.apiToken ? ['apiToken'] : [];
+    return { provider: provider.id, label, settings, secrets, clearSecrets };
   };
 
   const missing = provider.fields.filter(
@@ -232,10 +236,10 @@ function ProviderForm({ provider, integration }: { provider: CrmProviderInfo; in
       !(values[f.key]?.trim() || (f.kind === 'secret' && integration?.secretKeys.includes(f.key))),
   );
 
-  const runTest = async () => {
+  const runTest = async (patch: Record<string, string> = {}) => {
     setTestState({ status: 'testing' });
     try {
-      const r = await test(input(), integration?.id);
+      const r = await test(input(patch), integration?.id);
       setTestState({ status: 'ok', message: r.message });
       return true;
     } catch (e) {
@@ -244,12 +248,13 @@ function ProviderForm({ provider, integration }: { provider: CrmProviderInfo; in
     }
   };
 
-  const onSave = async () => {
+  const onSave = async (patch: Record<string, string> = {}) => {
     setSaving(true);
     try {
-      const passed = testState.status === 'ok' || (await runTest());
+      const passed = (testState.status === 'ok' && !Object.keys(patch).length) || (await runTest(patch));
       if (!passed && !window.confirm('O teste falhou. Salvar mesmo assim?')) return;
-      const saved = await save(input(), integration?.id);
+      const saved = await save(input(patch), integration?.id);
+      setClearedToken(false);
       // Limpa os segredos digitados: a partir daqui ficam só cifrados no navegador.
       setValues((v) =>
         Object.fromEntries(
@@ -327,6 +332,16 @@ function ProviderForm({ provider, integration }: { provider: CrmProviderInfo; in
             <Label htmlFor="crm-label">Nome nesta tela</Label>
             <Input id="crm-label" value={label} onChange={(e) => setLabel(e.target.value)} />
           </div>
+          {provider.id === 'imobibrasil' && (
+            <ImobiBrasilToken
+              integration={integration}
+              values={values}
+              setValue={setValue}
+              cleared={clearedToken}
+              setCleared={setClearedToken}
+              onGenerated={(patch) => onSave(patch)}
+            />
+          )}
           {basic.map((f) => (
             <FieldInput
               key={f.key}

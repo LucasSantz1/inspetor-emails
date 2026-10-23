@@ -26,6 +26,7 @@ import { AppearancePanel } from '@/features/theme/appearance-panel';
 import { cn } from '@/lib/utils';
 import { useAppearanceStore } from '@/state/appearance-store';
 import { useAuthStore } from '@/state/auth-store';
+import { useIntegrationsStore } from '@/state/integrations-store';
 import { useSecurityStore } from '@/state/security-store';
 import { useSettingsStore, type SettingsSection } from '@/state/settings-store';
 import { AboutPanel } from './about-panel';
@@ -171,6 +172,7 @@ export function SettingsDialog() {
   const close = () => {
     closeSettings();
     useAppearanceStore.getState().closeDialog();
+    useIntegrationsStore.setState({ freshToken: null });
   };
 
   return (

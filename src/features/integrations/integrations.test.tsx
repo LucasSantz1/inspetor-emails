@@ -110,6 +110,53 @@ describe('tela de integrações', () => {
   });
 });
 
+describe('ImobiBrasil: token da API', () => {
+  it('gera o token com login e senha, mostra, salva cifrado e não guarda a senha', async () => {
+    const TOKEN = 'eyJhbGciOiJIUzI1NiJ9.eyJleHAiOjE4OTM0NTYwMDB9.assinatura-falsa';
+    const calls: { path: string; body: Record<string, unknown> }[] = [];
+    api((path, body) => {
+      calls.push({ path, body });
+      if (path.endsWith('/imobibrasil-token'))
+        return { ok: true, data: { token: TOKEN, expiresAt: 1893456000000 } };
+      return { ok: true, data: { capabilities: ['properties', 'leads'], message: 'Token da API aceito.' } };
+    });
+    await act(async () => root.render(<SettingsDialog />));
+    await act(async () =>
+      useIntegrationsStore.getState().openDialog({ kind: 'new', provider: 'imobibrasil' }),
+    );
+
+    await act(async () =>
+      type(document.getElementById('imobibrasil-login') as HTMLInputElement, 'admin@imob'),
+    );
+    await act(async () =>
+      type(document.getElementById('imobibrasil-senha') as HTMLInputElement, 'senha-do-crm'),
+    );
+    await act(async () => buttonByText('Gerar token')!.click());
+    await act(async () => {
+      await vi.waitFor(() => expect(useIntegrationsStore.getState().integrations).toHaveLength(1));
+    });
+
+    // pedido do token, depois teste e salvar com o token novo
+    expect(calls[0]).toEqual({
+      path: '/api/crm/imobibrasil-token',
+      body: { login: 'admin@imob', password: 'senha-do-crm' },
+    });
+    expect(calls[1]!.body).toMatchObject({ connection: { secrets: { apiToken: TOKEN } } });
+    // o token aparece inteiro logo depois de gerado, com status e validade
+    expect(document.querySelector('[data-testid="imobibrasil-token"]')?.textContent).toBe(TOKEN);
+    expect(document.body.textContent).toContain('Ativo');
+    expect(document.body.textContent).toContain('Vale até');
+
+    const saved = useIntegrationsStore.getState().integrations[0]!;
+    expect(saved.secretKeys).toEqual(['apiToken']);
+    expect(saved.settings.apiLogin).toBe('admin@imob');
+    expect(JSON.stringify(saved)).not.toContain('senha-do-crm');
+    expect(JSON.stringify(saved)).not.toContain(TOKEN); // cifrado
+    expect(await useIntegrationsStore.getState().revealSecret(saved.id, 'apiToken')).toBe(TOKEN);
+    expect((document.getElementById('imobibrasil-senha') as HTMLInputElement).value).toBe('');
+  });
+});
+
 describe('cartão do CRM no e-mail', () => {
   const [email] = inspectedFrom([
     { from: 'João Lima <joao@cliente.com>', subject: 'Apartamento no Centro', text: 'Tem disponível?' },

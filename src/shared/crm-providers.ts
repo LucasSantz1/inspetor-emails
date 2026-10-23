@@ -28,6 +28,8 @@ export interface CrmField {
   readonly help?: string;
   /** Fica dentro de “Opções avançadas”. */
   readonly advanced?: boolean;
+  /** Não aparece no formulário comum: a tela própria do fornecedor cuida dele (ex.: token gerado). */
+  readonly hidden?: boolean;
 }
 
 export interface CrmProviderInfo {
@@ -90,15 +92,24 @@ export const CRM_PROVIDERS: readonly CrmProviderInfo[] = [
     category: 'imobiliario',
     status: 'beta',
     capabilities: ['properties', 'leads'],
-    summary: 'Busca os imóveis pelo XML dos portais e cadastra o remetente do e-mail como lead no CRM.',
+    summary:
+      'Conecta pela API do ImobiBrasil (token gerado com o login do CRM), busca imóveis pelo XML dos portais e cadastra o remetente como lead.',
     website: 'https://www.imobibrasil.com.br',
     howTo: [
-      'Peça ao suporte do ImobiBrasil o link do XML de imóveis que vai para os portais (ZAP/Viva Real) e cole abaixo.',
-      'Para cadastrar leads a partir do e-mail, peça também o token da “API de Integração de Leads”, o código de origem e o site cadastrado.',
-      'A busca de clientes precisa da API completa do ImobiBrasil (adicional pago, documentada em seu-dominio/api/v1/doc/). Enquanto o conector dedicado não sai, use “API personalizada”.',
+      'API do ImobiBrasil: em “Token da API”, entre com o login e a senha do acesso administrador do CRM e clique em “Gerar token”. A senha serve só para gerar o token e não fica salva.',
+      'Imóveis: cole o link do XML que o ImobiBrasil envia para os portais (ZAP/Viva Real). Peça ao suporte se não souber.',
+      'Leads: nas opções avançadas, o token da “API de Integração de Leads”, o código de origem e o site cadastrado (fornecidos pelo ImobiBrasil).',
     ],
     fields: [
-      feedUrlField,
+      {
+        key: 'apiLogin',
+        label: 'Login do CRM (acesso administrador)',
+        kind: 'text',
+        hidden: true,
+      },
+      { key: 'apiToken', label: 'Token da API', kind: 'secret', hidden: true },
+      { key: 'apiTokenExp', label: 'Validade do token', kind: 'text', hidden: true },
+      { ...feedUrlField, required: false, help: `Opcional com o token. ${feedUrlField.help}` },
       propertyUrlField,
       {
         key: 'leadToken',
@@ -122,7 +133,7 @@ export const CRM_PROVIDERS: readonly CrmProviderInfo[] = [
         advanced: true,
       },
     ],
-    note: 'A API do ImobiBrasil aceita no máximo 20 pedidos por minuto; acima disso o token é bloqueado.',
+    note: 'A API do ImobiBrasil é um adicional pago e aceita no máximo 20 pedidos por minuto; acima disso o token é bloqueado e só o suporte reativa. O app faz uma pausa antes de chegar no limite.',
   },
   {
     id: 'kenlo',

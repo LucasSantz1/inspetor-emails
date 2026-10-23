@@ -25,7 +25,7 @@ clientes). A busca consulta todos e mostra de onde veio cada resultado.
 
 | CRM                                   | Clientes | Imóveis | Lead | Como conecta                                                          | Situação   |
 | ------------------------------------- | :------: | :-----: | :--: | --------------------------------------------------------------------- | ---------- |
-| **ImobiBrasil**                       |    —     |    ✓    |  ✓   | XML dos portais + API de Integração de Leads                          | Beta       |
+| **ImobiBrasil**                       |    —     |    ✓    |  ✓   | Token da API (login do CRM) + XML dos portais + API de Leads          | Beta       |
 | **Kenlo Imob**                        |    —     |    ✓    |  —   | XML dos portais                                                       | Beta       |
 | **Vista CRM**                         |    ✓     |    ✓    |  —   | API REST (endereço + chave)                                           | Beta       |
 | **Jetimob**                           |    —     |    ✓    |  —   | Webservice de imóveis (chave)                                         | Beta       |
@@ -52,16 +52,34 @@ minutos em memória para as buscas seguintes serem instantâneas.
 
 ### ImobiBrasil em detalhe
 
+- **API completa (token):** em **Configurações → Integrações → ImobiBrasil → Token da API**, digite o
+  login e a senha do **acesso administrador** do CRM e clique em **Gerar token**. O app faz o login
+  documentado pelo ImobiBrasil:
+
+  ```http
+  POST https://api1.imobibrasil.app/v1/app/account/login
+  Content-Type: application/json
+
+  {"login": "…", "password": "…", "manterLogin": true, "origin": "API"}
+  ```
+
+  O token devolvido aparece na tela (com **mostrar**, **copiar**, **gerar novo** e **remover**), é testado
+  e salvo cifrado neste navegador. Os pedidos seguintes vão para `https://api2.imobibrasil.app/v1/app/`
+  com o cabeçalho `X-Authorization: Bearer <token>`. A **senha não é guardada** (nem no navegador nem
+  no servidor): serve só para gerar o token. Quando o token é um JWT, a tela mostra a validade e avisa
+  quando venceu.
+
+- **Rotas da API (clientes, imóveis, negócios…):** dependem da documentação em
+  `seu-dominio/api/v1/doc/`, que só abre para clientes. Assim que as rotas forem conferidas, a busca de
+  clientes e de imóveis passa a usar o token. Até lá, os imóveis vêm do XML.
 - **Imóveis:** peça ao suporte o link do XML de portais e cole em "Link do XML de imóveis".
 - **Leads:** a "API de Integração de Leads" do ImobiBrasil é liberada pelo suporte para parceiros. Com o
   token, o código de origem e o site cadastrado (opções avançadas), o cartão do e-mail mostra
   **Cadastrar lead no ImobiBrasil** quando o remetente não é encontrado. Envia nome, e-mail, a mensagem
   (assunto e começo do texto) e "E-mail" como captação.
-- **Clientes:** a API completa do ImobiBrasil (`seu-dominio/api/v1/doc/`) é um adicional pago e a
-  documentação só é aberta para clientes. Com ela em mãos, use **API personalizada** já hoje, ou envie a
-  documentação numa issue para criarmos o conector dedicado.
-- O ImobiBrasil bloqueia o token acima de **20 pedidos por minuto**. O Inspetor só consulta quando você
-  abre um e-mail (espera 400 ms e guarda o resultado por endereço durante a sessão).
+- O ImobiBrasil bloqueia o token acima de **20 pedidos por minuto** (só o suporte reativa). O servidor
+  do Inspetor conta os pedidos de cada token e faz uma pausa em 18 por minuto; além disso, só consulta
+  quando você abre um e-mail (espera 400 ms e guarda o resultado por endereço durante a sessão).
 
 ### Kenlo
 

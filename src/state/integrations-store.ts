@@ -62,12 +62,18 @@ interface IntegrationsState {
   loaded: boolean;
   selection: DialogSelection;
   propertyTarget: PropertyTarget | null;
+  /** Token recém-gerado, mostrado na tela até a pessoa ocultar (só na memória desta aba). */
+  freshToken: string | null;
 
   load(): Promise<void>;
   save(input: IntegrationInput, id?: string): Promise<Integration>;
   remove(id: string): Promise<void>;
   /** Testa os dados do formulário (os segredos vazios usam os já salvos). */
   test(input: IntegrationInput, id?: string): Promise<CrmResponses['test']>;
+  /** Mostra um segredo salvo (ex.: o token da API, que a pessoa quer ver e copiar). */
+  revealSecret(id: string, key: string): Promise<string | null>;
+  /** ImobiBrasil: gera o token da API com o login e a senha do CRM (a senha não é guardada). */
+  imobibrasilToken(login: string, password: string): Promise<CrmResponses['imobibrasil-token']>;
   openDialog(selection?: DialogSelection): void;
   select(selection: DialogSelection): void;
   closeDialog(): void;
@@ -111,6 +117,7 @@ export function createIntegrationsStore(repo: IntegrationRepository = integratio
     loaded: false,
     selection: null,
     propertyTarget: null,
+    freshToken: null,
 
     async load() {
       try {
@@ -140,6 +147,22 @@ export function createIntegrationsStore(repo: IntegrationRepository = integratio
       return callCrm('test', {
         connection: { provider: input.provider, settings: { ...input.settings }, secrets },
       });
+    },
+
+    async revealSecret(id, key) {
+      const integration = get().integrations.find((i) => i.id === id);
+      if (!integration) return null;
+      return (await repo.readIntegrationSecrets(integration))[key] ?? null;
+    },
+
+    async imobibrasilToken(login, password) {
+      try {
+        const r = await callCrm('imobibrasil-token', { login, password });
+        set({ freshToken: r.token });
+        return r;
+      } catch (e) {
+        throw new Error(friendly(e));
+      }
     },
 
     /** Abre "Integrações" nas configurações (opcionalmente já num CRM). */

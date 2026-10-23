@@ -20,6 +20,8 @@ export interface Recorded {
 const fixture = (name: string) => readFileSync(path.join(import.meta.dirname, 'fixtures', name), 'utf8');
 
 const VISTA_KEY = 'chave-vista';
+/** JWT de mentira (assinatura qualquer) com validade em 2030-01-01. */
+export const IMOB_TOKEN = `eyJhbGciOiJIUzI1NiJ9.${Buffer.from(JSON.stringify({ sub: 1, exp: 1893456000 })).toString('base64url')}.assinatura`;
 const VISTA_PROPS: Record<string, Record<string, unknown>> = {
   '101': {
     Codigo: '101',
@@ -260,6 +262,21 @@ export async function startFakeCrm() {
                 ]
               : [];
           return json(res, 200, { result: rows, total: rows.length });
+        }
+        case 'imob1': {
+          // POST /v1/app/account/login { login, password, manterLogin, origin }
+          if (sub.path !== '/v1/app/account/login' || rec.method !== 'POST') return json(res, 404, {});
+          const body = JSON.parse(rec.body) as Record<string, unknown>;
+          if (body.manterLogin !== true || body.origin !== 'API')
+            return json(res, 400, { message: 'Requisição inválida.' });
+          if (body.login !== 'admin@imob' || body.password !== 'senha-do-crm')
+            return json(res, 401, { message: 'Login ou senha inválidos.' });
+          return json(res, 200, { status: true, data: { token: IMOB_TOKEN } });
+        }
+        case 'imob2': {
+          if (rec.headers['x-authorization'] !== `Bearer ${IMOB_TOKEN}`)
+            return json(res, 401, { message: 'Token inválido.' });
+          return json(res, 200, { status: true });
         }
         case 'leads': {
           if (rec.headers.token !== 'tok-lead')

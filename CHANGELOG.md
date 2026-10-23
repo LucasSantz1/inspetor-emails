@@ -8,6 +8,25 @@ sem aviso.
 
 Próximos passos na [ROADMAP.md](ROADMAP.md) (R0 · Uso em casa).
 
+## [0.16.0] · 2026-10-20
+
+### Adicionado
+
+- **ImobiBrasil: token da API.** Em Configurações → Integrações → ImobiBrasil, o quadro **Token da
+  API** gera o token com o login e a senha do acesso administrador do CRM (`POST
+api1.imobibrasil.app/v1/app/account/login` com `manterLogin: true` e `origin: "API"`), mostra o
+  token com **mostrar/copiar/gerar novo/remover**, a situação (Ativo, Vencido) e a validade, testa e
+  salva. Os pedidos à API vão para `api2.imobibrasil.app/v1/app/` com `X-Authorization: Bearer`.
+- O link do XML de imóveis do ImobiBrasil passa a ser opcional quando há token.
+
+### Segurança
+
+- A senha do CRM vai só no pedido de login e não é guardada nem registrada; o token fica cifrado
+  no navegador como os outros segredos das integrações e só aparece inteiro quando a pessoa pede.
+- Pausa automática em 18 pedidos por minuto por token, abaixo do limite de 20 do ImobiBrasil (que
+  bloqueia o token).
+- Endereços do ImobiBrasil fixos no código (`server/crm/endpoints.ts`), nunca vindos do usuário.
+
 ## [0.15.0] · 2026-10-20
 
 Configurações num lugar só, a pedido do dono do produto: antes elas estavam espalhadas em

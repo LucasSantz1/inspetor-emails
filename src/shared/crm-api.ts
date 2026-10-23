@@ -41,6 +41,14 @@ export const crmRequestSchemas = {
       propertyCode: z.string().trim().max(60).optional(),
     }),
   }),
+  /**
+   * ImobiBrasil: troca o login e a senha do acesso administrador do CRM por um token da API.
+   * A senha passa só neste pedido; não é guardada nem no servidor nem no navegador.
+   */
+  'imobibrasil-token': z.object({
+    login: z.string().trim().min(1).max(200),
+    password: z.string().min(1).max(200),
+  }),
 } as const;
 
 export type CrmOperation = keyof typeof crmRequestSchemas;
@@ -56,6 +64,11 @@ export interface CrmResponses {
   contacts: { contacts: CrmContact[] };
   properties: { properties: CrmProperty[]; total: number };
   lead: { message: string };
+  'imobibrasil-token': {
+    token: string;
+    /** Validade lida do próprio token (JWT), em ms; null quando o token não informa. */
+    expiresAt: number | null;
+  };
 }
 
 export type CrmErrorCode =

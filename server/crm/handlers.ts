@@ -13,7 +13,8 @@ import { reportServerError } from '../http/error-log.js';
 import { CrmError } from './errors.js';
 import { createHttpClient, type HttpClient } from './http.js';
 import { customConnector } from './providers/custom.js';
-import { feedConnector, imobibrasilConnector } from './providers/feed.js';
+import { feedConnector } from './providers/feed.js';
+import { imobibrasilConnector, imobibrasilLogin } from './providers/imobibrasil.js';
 import { jetimobConnector } from './providers/jetimob.js';
 import {
   bitrixConnector,
@@ -92,6 +93,10 @@ const handlers: Handlers = {
     const { ctx, connector } = context(connection, http);
     if (!connector.sendLead) throw new CrmError('NOT_SUPPORTED', `O ${ctx.name} não recebe leads por aqui.`);
     return connector.sendLead(ctx, lead);
+  },
+  async 'imobibrasil-token'(body, http) {
+    const { login, password } = crmRequestSchemas['imobibrasil-token'].parse(body);
+    return imobibrasilLogin(http, login, password);
   },
 };
 

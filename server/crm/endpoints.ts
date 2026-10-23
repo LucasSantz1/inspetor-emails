@@ -3,6 +3,9 @@
  * testes apontarem para servidores simulados (`overrideEndpoints`). Nunca vêm do usuário.
  */
 const DEFAULTS = {
+  /** API completa do ImobiBrasil: login (gera o token) e base das rotas. */
+  imobibrasilLogin: 'https://api1.imobibrasil.app/v1/app/account/login',
+  imobibrasilApi: 'https://api2.imobibrasil.app/v1/app/',
   imobibrasilLeads: 'https://admin01.imobibrasil.net/feed/integracao_leads_imobibrasil/integracao_api.php',
   hubspot: 'https://api.hubapi.com',
   /** {domain} = subdomínio validado da empresa no Pipedrive. */

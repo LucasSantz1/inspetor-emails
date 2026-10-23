@@ -4,7 +4,8 @@ import { overrideEndpoints } from '../endpoints.js';
 import { handleCrmRequest } from '../handlers.js';
 import { createHttpClient } from '../http.js';
 import { clearFeedCache } from '../providers/feed.js';
-import { startFakeCrm } from './fake-crm-server.js';
+import { IMOB_TOKEN, startFakeCrm } from './fake-crm-server.js';
+import { resetImobibrasilCounters, tokenFromLogin } from '../providers/imobibrasil.js';
 
 const config: ServerConfig = {
   accessCode: 'codigo-de-teste-123',
@@ -25,6 +26,8 @@ beforeAll(async () => {
     rdstation: `${fake.base}/rd`,
     jetimob: `${fake.base}/jetimob`,
     imobibrasilLeads: `${fake.base}/leads`,
+    imobibrasilLogin: `${fake.base}/imob1/v1/app/account/login`,
+    imobibrasilApi: `${fake.base}/imob2/v1/app/`,
   });
 });
 afterAll(async () => {
@@ -158,6 +161,73 @@ describe('XML dos portais (ImobiBrasil, Kenlo, outros)', () => {
       lead: { name: 'M', email: 'm@c.com', message: '' },
     });
     expect(missing.body).toMatchObject({ ok: false, error: { code: 'NOT_SUPPORTED' } });
+  });
+});
+
+describe('ImobiBrasil: API completa com token', () => {
+  beforeEach(() => resetImobibrasilCounters());
+
+  it('gera o token com login e senha do CRM, no formato documentado', async () => {
+    const r = await ok<{ token: string; expiresAt: number | null }>('imobibrasil-token', {
+      login: 'admin@imob',
+      password: 'senha-do-crm',
+    });
+    expect(r.token).toBe(IMOB_TOKEN);
+    expect(r.expiresAt).toBe(Date.parse('2030-01-01T00:00:00Z'));
+    const sent = fake.requests.find((q) => q.path.endsWith('/account/login'))!;
+    expect(sent.method).toBe('POST');
+    expect(JSON.parse(sent.body)).toEqual({
+      login: 'admin@imob',
+      password: 'senha-do-crm',
+      manterLogin: true,
+      origin: 'API',
+    });
+  });
+
+  it('login errado vira mensagem clara, sem repetir a senha', async () => {
+    const r = await call('imobibrasil-token', { login: 'admin@imob', password: 'errada' });
+    expect(r.body).toMatchObject({ ok: false, error: { code: 'AUTH_FAILED' } });
+    if (!r.body.ok) {
+      expect(r.body.error.message).toContain('Login ou senha inválidos');
+      expect(r.body.error.message).not.toContain('errada');
+    }
+  });
+
+  it('testa o token pelo cabeçalho X-Authorization: Bearer, sem precisar do XML', async () => {
+    const r = await ok<{ message: string }>('test', {
+      connection: conn('imobibrasil', {}, { apiToken: IMOB_TOKEN }),
+    });
+    expect(r.message).toBe('Token da API aceito (vale até 31/12/2029).');
+    const sent = fake.requests.find((q) => q.path.startsWith('/imob2'))!;
+    expect(sent.headers['x-authorization']).toBe(`Bearer ${IMOB_TOKEN}`);
+
+    const bad = await call('test', { connection: conn('imobibrasil', {}, { apiToken: 'outro.token.x' }) });
+    expect(bad.body).toMatchObject({ ok: false, error: { code: 'AUTH_FAILED' } });
+
+    const none = await call('test', { connection: conn('imobibrasil') });
+    expect(none.body).toMatchObject({ ok: false, error: { code: 'BAD_REQUEST' } });
+  });
+
+  it('token vencido é avisado sem gastar pedido no ImobiBrasil', async () => {
+    const old = `x.${Buffer.from(JSON.stringify({ exp: 1_600_000_000 })).toString('base64url')}.y`;
+    const r = await call('test', { connection: conn('imobibrasil', {}, { apiToken: old }) });
+    expect(r.body).toMatchObject({ ok: false, error: { code: 'AUTH_FAILED' } });
+    expect(fake.requests).toHaveLength(0);
+  });
+
+  it('para antes do limite de 20 pedidos por minuto (o ImobiBrasil bloquearia o token)', async () => {
+    const connection = conn('imobibrasil', {}, { apiToken: IMOB_TOKEN });
+    for (let i = 0; i < 18; i++) await ok('test', { connection });
+    const r = await call('test', { connection });
+    expect(r.body).toMatchObject({ ok: false, error: { code: 'RATE_LIMITED' } });
+    expect(fake.requests.filter((q) => q.path.startsWith('/imob2'))).toHaveLength(18);
+  });
+
+  it('acha o token na resposta do login em formatos diferentes', () => {
+    expect(tokenFromLogin({ token: 'a.b.c' })).toBe('a.b.c');
+    expect(tokenFromLogin({ data: { access_token: 'Bearer a.b.c' } })).toBe('a.b.c');
+    expect(tokenFromLogin({ result: { user: { jwt: 'x' } } })).toBe('x');
+    expect(tokenFromLogin({ status: true })).toBeNull();
   });
 });
 
