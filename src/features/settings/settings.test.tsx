@@ -40,7 +40,7 @@ afterEach(async () => {
   el.remove();
   vi.unstubAllGlobals();
   useSettingsStore.setState({ section: null, showMenu: false });
-  useAuthStore.setState({ mode: 'carregando', user: null });
+  useAuthStore.setState({ mode: 'carregando', user: null, loginOff: null });
 });
 
 const navLabels = () =>
@@ -122,5 +122,25 @@ describe('configurações num lugar só', () => {
     expect(document.body.textContent).toContain('AGPL-3.0');
     await act(async () => useSettingsStore.getState().closeSettings());
     expect(heading()).toBeUndefined();
+  });
+
+  it('sem login da equipe, Equipe e Trilha aparecem desligadas e explicam como ligar', async () => {
+    useAuthStore.setState({
+      mode: 'codigo',
+      user: null,
+      loginOff: { motivo: 'banco-indisponivel', detalhe: 'connect ECONNREFUSED 127.0.0.1:5432' },
+    });
+    await act(async () => root.render(<SettingsDialog />));
+    await act(async () => useSettingsStore.getState().openSettings('equipe'));
+    expect(navLabels()).toEqual(expect.arrayContaining(['Equipe', 'Trilha de auditoria']));
+    expect(
+      document.querySelectorAll('nav[aria-label="Seções das configurações"] button span.rounded'),
+    ).toHaveLength(2);
+    const text = document.body.textContent ?? '';
+    expect(text).toContain('depende do login da equipe');
+    expect(text).toContain('docker compose --profile equipe up -d');
+    expect(text).toContain('ECONNREFUSED 127.0.0.1:5432');
+    await act(async () => useSettingsStore.getState().goTo('auditoria'));
+    expect(document.body.textContent).toContain('A trilha de auditoria depende do login da equipe');
   });
 });

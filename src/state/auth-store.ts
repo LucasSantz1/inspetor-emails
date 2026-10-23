@@ -3,7 +3,7 @@
  * app funciona como antes.
  */
 import { create } from 'zustand';
-import { authApi, type AuthUser } from '@/services/auth/auth-api';
+import { authApi, type AuthUser, type LoginOffReason } from '@/services/auth/auth-api';
 import { onSessionExpired } from '@/services/mail/api-client';
 import { useSettingsStore } from './settings-store';
 import { pode, type Permissao } from '@/shared/permissions';
@@ -20,6 +20,8 @@ interface AuthState {
   expired: boolean;
   /** Este navegador guarda dados de outra pessoa (precisa apagar antes de seguir). */
   otherUser: { id: string; nome: string } | null;
+  /** Modo código de acesso: por que o login da equipe está desligado (para a tela explicar). */
+  loginOff: { motivo: LoginOffReason; detalhe?: string } | null;
 
   init(): Promise<void>;
   refresh(): Promise<void>;
@@ -49,12 +51,21 @@ export function rememberUser(user: AuthUser) {
 export const useAuthStore = create<AuthState>()((set, get) => {
   const apply = async () => {
     const status = await authApi.status();
-    if (status.mode === 'codigo') return set({ mode: 'codigo', user: null, needsSetup: false });
+    if (status.mode === 'codigo')
+      return set({
+        mode: 'codigo',
+        user: null,
+        needsSetup: false,
+        loginOff: {
+          motivo: status.motivo ?? 'sem-banco',
+          ...(status.detalhe ? { detalhe: status.detalhe } : {}),
+        },
+      });
     const user = status.user;
     const last = readLastUser();
     const otherUser = user && last && last.id !== user.id ? last : null;
     if (user && !otherUser) rememberUser(user);
-    set({ mode: 'login', needsSetup: status.needsSetup, user, otherUser, expired: false });
+    set({ mode: 'login', needsSetup: status.needsSetup, user, otherUser, expired: false, loginOff: null });
   };
 
   return {
@@ -63,6 +74,7 @@ export const useAuthStore = create<AuthState>()((set, get) => {
     user: null,
     expired: false,
     otherUser: null,
+    loginOff: null,
 
     async init() {
       onSessionExpired(() => {

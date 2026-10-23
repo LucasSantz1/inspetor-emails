@@ -8,6 +8,20 @@ sem aviso.
 
 Próximos passos na [ROADMAP.md](ROADMAP.md) (R1 · Trabalho em equipe, Sprint 8).
 
+## [0.21.1] · 2026-10-23
+
+### Corrigido
+
+- **Equipe e Trilha de auditoria "sumidas":** sem o banco de dados (modo código de acesso), as duas
+  seções simplesmente não apareciam nas configurações. Agora aparecem sempre, marcadas como
+  **desligado**, e explicam por quê e como ligar (Docker com `--profile equipe`, ou `DATABASE_URL` no
+  `.env.local` para o `npm run dev`).
+- **`npm run dev` com o banco fora do ar** ficava no modo código de acesso sem avisar ninguém. Agora o
+  terminal mostra o motivo, a tela também (sem a senha do banco), e o servidor tenta de novo a cada
+  30 s.
+- `/api/health` informa se o login da equipe está ligado (`"login": "ligado" | "sem-banco" |
+"banco-indisponivel"`).
+
 ## [0.21.0] · 2026-10-23
 
 ### Adicionado

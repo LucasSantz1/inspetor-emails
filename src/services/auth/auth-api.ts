@@ -54,8 +54,16 @@ export type StoredMailAccountInput = Omit<StoredMailAccount, 'id' | 'atualizadoE
   readonly password?: string;
 };
 
+/**
+ * Por que o login da equipe (Equipe, Trilha de auditoria, Minha conta) está desligado:
+ * - `sem-banco`: o servidor não tem `DATABASE_URL`;
+ * - `banco-indisponivel`: tem, mas não conseguiu conectar (o detalhe diz o erro, sem a senha);
+ * - `sem-servidor`: o site está sem o servidor do app (ex.: só os arquivos) ou ele não respondeu.
+ */
+export type LoginOffReason = 'sem-banco' | 'banco-indisponivel' | 'sem-servidor';
+
 export type AuthStatus =
-  | { readonly mode: 'codigo' }
+  | { readonly mode: 'codigo'; readonly motivo?: LoginOffReason; readonly detalhe?: string }
   | { readonly mode: 'login'; readonly needsSetup: boolean; readonly user: AuthUser | null };
 
 export interface TeamMember {
@@ -131,7 +139,7 @@ export const authApi = {
     try {
       return await call<AuthStatus>('status');
     } catch {
-      return { mode: 'codigo' };
+      return { mode: 'codigo', motivo: 'sem-servidor' };
     }
   },
   setup: (input: { empresa: string; nome: string; usuario: string; senha: string; codigo: string }) =>

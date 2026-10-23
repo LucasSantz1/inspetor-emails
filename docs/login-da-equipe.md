@@ -150,6 +150,13 @@ apaga).
 
 ## Perguntas frequentes
 
+**Não aparece "Equipe" nem "Trilha de auditoria" ativas (aparecem como "desligado").** O servidor está
+no modo código de acesso: falta o banco. Abra `/api/health` e veja o campo `login`:
+`sem-banco` = falta `DATABASE_URL` (no `.env`, ou no `.env.local` para o `npm run dev`);
+`banco-indisponivel` = a variável existe, mas o PostgreSQL não respondeu (a própria tela de
+configurações mostra o erro). Com o banco ligado, a tela **Configurar o Inspetor** aparece para criar o
+administrador.
+
 **Funciona na Vercel?** O login da equipe é para o servidor próprio (ele precisa do PostgreSQL da
 empresa). Na Vercel, o app segue no modo código de acesso.
 

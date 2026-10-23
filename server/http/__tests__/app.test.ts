@@ -108,6 +108,22 @@ describe('servidor próprio · API', () => {
     expect(JSON.stringify(body)).not.toContain('codigo-de-teste');
   });
 
+  it('diz por que o login da equipe está desligado (sem banco ou banco fora do ar)', async () => {
+    let base = await start();
+    expect(((await (await fetch(`${base}/api/health`)).json()) as { login: string }).login).toBe('sem-banco');
+    expect(await (await fetch(`${base}/api/auth/status`)).json()).toEqual({
+      ok: true,
+      data: { mode: 'codigo', motivo: 'sem-banco' },
+    });
+    await new Promise<void>((r) => server!.close(() => r()));
+    base = await start({ loginOff: { motivo: 'banco-indisponivel', detalhe: 'connect ECONNREFUSED' } });
+    expect(((await (await fetch(`${base}/api/auth/status`)).json()) as { data: unknown }).data).toEqual({
+      mode: 'codigo',
+      motivo: 'banco-indisponivel',
+      detalhe: 'connect ECONNREFUSED',
+    });
+  });
+
   it('exige o código de acesso nas rotas de e-mail', async () => {
     const base = await start();
     const res = await fetch(`${base}/api/mail/verify`, { method: 'POST', headers: JSON_H, body: '{}' });

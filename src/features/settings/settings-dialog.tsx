@@ -28,6 +28,7 @@ import { cn } from '@/lib/utils';
 import { useAppearanceStore } from '@/state/appearance-store';
 import { useAuthStore, useCan } from '@/state/auth-store';
 import { AuditPanel } from '@/features/auth/audit-panel';
+import { LoginOffPanel } from '@/features/auth/login-off-panel';
 import { useIntegrationsStore } from '@/state/integrations-store';
 import { useSecurityStore } from '@/state/security-store';
 import { useSettingsStore, type SettingsSection } from '@/state/settings-store';
@@ -66,7 +67,7 @@ const SECTIONS: readonly SectionInfo[] = [
     label: 'Equipe',
     description: 'Quem entra no Inspetor. Cada pessoa recebe um usuário e uma senha temporária.',
     icon: UsersIcon,
-    panel: () => <TeamPanel />,
+    panel: () => (useAuthStore.getState().mode === 'login' ? <TeamPanel /> : <LoginOffPanel what="equipe" />),
   },
   {
     id: 'aparencia',
@@ -98,7 +99,8 @@ const SECTIONS: readonly SectionInfo[] = [
     label: 'Trilha de auditoria',
     description: 'Quem entrou, abriu, enviou e mudou o quê. Só metadados: nunca o conteúdo dos e-mails.',
     icon: ScrollTextIcon,
-    panel: () => <AuditPanel />,
+    panel: () =>
+      useAuthStore.getState().mode === 'login' ? <AuditPanel /> : <LoginOffPanel what="auditoria" />,
   },
   {
     id: 'sobre',
@@ -110,8 +112,10 @@ const SECTIONS: readonly SectionInfo[] = [
   },
 ];
 
-/** Seções que esta pessoa vê (Minha conta só com login; Equipe só para administrador). */
-/** Seções que esta pessoa vê, pelo cargo (PLT-07). Sem login da equipe, não há conta, equipe nem trilha. */
+/**
+ * Seções que esta pessoa vê, pelo cargo (PLT-07). Sem login da equipe, Equipe e Trilha de
+ * auditoria continuam na lista, explicando como ligar (antes elas sumiam e ninguém achava).
+ */
 function useAvailableSections(): readonly SectionInfo[] {
   const mode = useAuthStore((s) => s.mode);
   const user = useAuthStore((s) => s.user);
@@ -119,8 +123,8 @@ function useAvailableSections(): readonly SectionInfo[] {
   const verTrilha = useCan('auditoria.ver');
   return SECTIONS.filter((s) => {
     if (s.id === 'conta') return mode === 'login' && !!user;
-    if (s.id === 'equipe') return mode === 'login' && verEquipe;
-    if (s.id === 'auditoria') return mode === 'login' && verTrilha;
+    if (s.id === 'equipe') return mode !== 'login' || verEquipe;
+    if (s.id === 'auditoria') return mode !== 'login' || verTrilha;
     return true;
   });
 }
@@ -128,6 +132,7 @@ function useAvailableSections(): readonly SectionInfo[] {
 function Nav({ sections, active }: { sections: readonly SectionInfo[]; active: SettingsSection }) {
   const goTo = useSettingsStore((s) => s.goTo);
   const alerts = useSecurityAlerts();
+  const loginOff = useAuthStore((s) => s.mode === 'codigo');
   const groups = [...new Set(sections.map((s) => s.group))];
   return (
     <nav aria-label="Seções das configurações" className="space-y-4">
@@ -154,6 +159,9 @@ function Nav({ sections, active }: { sections: readonly SectionInfo[]; active: S
                   >
                     <Icon className="text-muted-foreground size-4 shrink-0" aria-hidden />
                     <span className="flex-1">{label}</span>
+                    {loginOff && (id === 'equipe' || id === 'auditoria') && (
+                      <span className="text-muted-foreground rounded border px-1 text-[10px]">desligado</span>
+                    )}
                     {id === 'seguranca' && alerts > 0 && (
                       <span
                         className="risk-suspeito rounded-full bg-(--c) px-1.5 text-[11px] font-semibold text-white"

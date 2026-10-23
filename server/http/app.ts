@@ -39,6 +39,11 @@ export interface AppOptions {
    * passa a servir só para criar o primeiro administrador. Sem ele, vale o código de acesso.
    */
   readonly auth?: AuthService | null;
+  /**
+   * Sem login da equipe: por quê (a tela de configurações explica como ligar). Padrão: sem banco.
+   * O detalhe nunca leva a senha do banco.
+   */
+  readonly loginOff?: { readonly motivo: 'sem-banco' | 'banco-indisponivel'; readonly detalhe?: string };
   /** Tempo máximo da sessão, para o cookie (segundos). Padrão: 7 dias. */
   readonly sessionMaxSeconds?: number;
   /** Vigia de e-mail novo (PLT-09). Padrão: um por servidor, criado com o login da equipe. */
@@ -158,6 +163,8 @@ export function createRequestHandler(options: AppOptions = {}): Handler {
         version: options.version ?? 'dev',
         uptimeSeconds: Math.round((Date.now() - startedAt) / 1000),
         tentativas: options.attempts?.kind ?? 'memoria',
+        // Login da equipe (Equipe, Trilha de auditoria): ligado só com o banco.
+        login: options.auth ? 'ligado' : (options.loginOff?.motivo ?? 'sem-banco'),
       });
     }
 
@@ -183,7 +190,14 @@ export function createRequestHandler(options: AppOptions = {}): Handler {
       const op = pathname.slice('/api/auth/'.length);
       if (!options.auth) {
         if (op === 'status' && method === 'GET')
-          return json(res, 200, { ok: true, data: { mode: 'codigo' } });
+          return json(res, 200, {
+            ok: true,
+            data: {
+              mode: 'codigo',
+              motivo: options.loginOff?.motivo ?? 'sem-banco',
+              ...(options.loginOff?.detalhe ? { detalhe: options.loginOff.detalhe } : {}),
+            },
+          });
         return json(res, 404, errorBody('NOT_FOUND', 'Login da equipe não está ligado neste servidor.'));
       }
       const wait = await limiter.hit(ip);

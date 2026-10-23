@@ -15,11 +15,11 @@ services:
     build:
       context: .
       args:
-        APP_VERSION: ${APP_VERSION:-0.21.0}
+        APP_VERSION: ${APP_VERSION:-0.21.1}
         VITE_SOURCE_URL: ${SOURCE_URL:-}
     # Imagem publicada pela CI (ex.: INSPETOR_IMAGE=ghcr.io/sua-org/inspetor-emails); sem a
     # variável, o nome local abaixo é usado com --build.
-    image: ${INSPETOR_IMAGE:-inspetor-emails}:${APP_VERSION:-0.21.0}
+    image: ${INSPETOR_IMAGE:-inspetor-emails}:${APP_VERSION:-0.21.1}
     restart: unless-stopped
     env_file: .env
     environment:
