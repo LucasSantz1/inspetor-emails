@@ -40,8 +40,9 @@ que o servidor nem guarda.
    - Mesmo desenho das senhas de e-mail (ADR [0013](0013-cargos-e-cofre-no-servidor.md)): chave de
      dados por integração, cifrada pela `APP_MASTER_KEY`, contexto amarrado à empresa. Entra na
      rotação (`npm run chaves:rotacionar`).
-   - Só o administrador (permissão `crm.integracoes`) cria, troca chaves, vê o token e testa com
-     campos novos. Quem usa manda só o id; o servidor monta a conexão inteira e recusa (403)
+   - Só administrador e gestor (permissão `crm.integracoes`; o gestor entrou na 0.20.1) criam, trocam
+     chaves, veem o token e testam com campos novos. Integrações pessoais, só no navegador, continuam
+     possíveis para todos, como antes. Quem usa manda só o id; o servidor monta a conexão inteira e recusa (403)
      qualquer tentativa de trocar o endereço para onde a chave vai.
    - Ver um token guardado fica na trilha (`crm.chave_exibida`). Integrações deste navegador sobem
      para a empresa quando o administrador entra.

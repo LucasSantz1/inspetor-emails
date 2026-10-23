@@ -86,16 +86,17 @@ describe('CRM da empresa (INT-05)', () => {
     expect(JSON.stringify(rows)).not.toContain('token-secreto');
   });
 
-  it('só administrador configura, testa com campos novos e vê a chave; ver a chave fica na trilha', async () => {
+  it('administrador e gestor configuram; corretor só usa; ver a chave fica na trilha', async () => {
     const a = await admin();
     const crm = createCrmIntegrations(auth);
     const saved = await crm.save(a.user, custom('https://crm.example/c?q={q}'), IP);
     const gestor = await person(a.user, 'gil', 'gestor');
     const rui = await person(a.user, 'rui', 'corretor');
 
-    expect(await errorCode(() => crm.save(gestor.user, custom('https://x.example/{q}'), IP))).toBe(
-      'PROIBIDO',
-    );
+    expect(await errorCode(() => crm.save(rui.user, custom('https://x.example/{q}'), IP))).toBe('PROIBIDO');
+    // Gestor coordena a equipe: também conecta o CRM da empresa (como na 0.19).
+    const doGestor = await crm.save(gestor.user, custom('https://crm.example/gestor?q={q}'), IP);
+    expect(await crm.reveal(gestor.user, doGestor.id, 'headerValue', IP)).toBe(TOKEN);
     expect(await errorCode(() => crm.remove(rui.user, saved.id, IP))).toBe('PROIBIDO');
     expect(await errorCode(() => crm.reveal(rui.user, saved.id, 'headerValue', IP))).toBe('PROIBIDO');
     // Quem só usa não aponta a chave guardada para outro endereço.
@@ -286,10 +287,6 @@ describe('INT-05 pela API HTTP', () => {
       rui.token,
     );
     expect(evil.status).toBe(403);
-    // Nem gera token do ImobiBrasil (é configuração do CRM).
-    expect((await post('/api/crm/imobibrasil-token', { login: 'a', password: 'b' }, rui.token)).status).toBe(
-      403,
-    );
     expect(
       (await post('/api/auth/integracao-crm-chave', { id: saved.data.id, campo: 'headerValue' }, rui.token))
         .status,

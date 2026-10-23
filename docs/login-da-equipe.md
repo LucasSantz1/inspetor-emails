@@ -55,20 +55,20 @@ atualização periódica.
 
 ## CRM da empresa
 
-O administrador conecta o CRM uma vez, em **Configurações → Integrações**, e a equipe toda usa sem ver
-as chaves. Detalhes em [integracoes-crm.md](integracoes-crm.md#crm-da-empresa-com-o-login-da-equipe).
+O administrador (ou o gestor) conecta o CRM uma vez, em **Configurações → Integrações**, e a equipe
+toda usa sem ver as chaves. Quem quiser ainda conecta um CRM só para si, neste navegador. Detalhes em [integracoes-crm.md](integracoes-crm.md#crm-da-empresa-com-o-login-da-equipe).
 
 ## Cargos
 
 Cada pessoa tem um cargo. O servidor confere o cargo em cada pedido; a tela só esconde o que a
 pessoa não pode usar.
 
-| Cargo         | Para quem                   | O que pode                                                                   |
-| ------------- | --------------------------- | ---------------------------------------------------------------------------- |
-| Administrador | dono, TI                    | Tudo, inclusive mudar cargos e conectar o CRM da empresa                     |
-| Gestor        | quem coordena a equipe      | E-mail e CRM; cadastra e cuida de corretores e auditores; vê a trilha        |
-| Corretor      | quem atende os clientes     | E-mail e CRM do dia a dia                                                    |
-| Auditor       | conferência, jurídico, LGPD | Só consulta: lê e-mails e vê a trilha; não envia, não move, não grava no CRM |
+| Cargo         | Para quem                   | O que pode                                                                     |
+| ------------- | --------------------------- | ------------------------------------------------------------------------------ |
+| Administrador | dono, TI                    | Tudo, inclusive mudar cargos e conectar o CRM da empresa                       |
+| Gestor        | quem coordena a equipe      | E-mail e CRM (inclusive o da empresa); cuida de corretores e auditores; trilha |
+| Corretor      | quem atende os clientes     | E-mail e CRM do dia a dia                                                      |
+| Auditor       | conferência, jurídico, LGPD | Só consulta: lê e-mails e vê a trilha; não envia, não move, não grava no CRM   |
 
 Para mudar o cargo de alguém: **Configurações → Equipe →** menu **⋯** da pessoa **→ Mudar cargo**
 (só administrador). Vale na hora.

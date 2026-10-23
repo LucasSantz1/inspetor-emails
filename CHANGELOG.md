@@ -8,6 +8,29 @@ sem aviso.
 
 Próximos passos na [ROADMAP.md](ROADMAP.md) (R1 · Trabalho em equipe, Sprint 8).
 
+## [0.20.1] · 2026-10-23
+
+Correções pedidas depois de testar a 0.20.0.
+
+### Corrigido
+
+- **Token do ImobiBrasil:** o login era aceito, mas o app não achava o token na resposta ("aceitou o
+  login, mas não devolveu um token"). Agora procura também em `resultSet` (o envelope da API do
+  ImobiBrasil), em outros nomes de campo, no cabeçalho da resposta e em qualquer texto com cara de
+  token. `status: false` com HTTP 200 passa a ser "login recusado", com a mensagem do ImobiBrasil. Se
+  ainda assim não achar, a mensagem mostra só os nomes dos campos recebidos (nunca os valores), para
+  o suporte ajustar.
+- **Mais de uma conta de e-mail:** "Escrever" agora sai pela conta da pasta aberta (antes, sempre pela
+  primeira conta), e a cópia vai para os Enviados dessa conta. O aviso diz por qual conta saiu.
+- **Funções de CRM que sumiram na 0.20:** o gestor volta a conectar e configurar o CRM (agora o da
+  empresa, junto com o administrador); qualquer pessoa volta a poder conectar um CRM só para si, neste
+  navegador, e a gerar o token do ImobiBrasil, como na 0.19. Só o CRM da empresa fica só para consulta
+  para corretores e auditores.
+- Uma integração que não conseguir subir para a empresa fica funcionando no navegador (antes, um erro
+  podia esconder todas).
+- Conta que não está mais no servidor não é mais apagada sozinha deste navegador: o app avisa e
+  oferece "Remover daqui"; as mensagens ficam.
+
 ## [0.20.0] · 2026-10-23
 
 Sprint 7 da R1: PLT-09, PLT-10, INT-05 e SEC-09.

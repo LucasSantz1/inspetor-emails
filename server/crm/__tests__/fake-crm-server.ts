@@ -355,6 +355,23 @@ export async function startFakeCrm() {
           const body = JSON.parse(rec.body) as Record<string, unknown>;
           if (body.manterLogin !== true || body.origin !== 'API')
             return json(res, 400, { message: 'Requisição inválida.' });
+          // Formatos de resposta que o ImobiBrasil pode usar (o retorno do login não é documentado).
+          if (body.password === 'senha-do-crm') {
+            if (body.login === 'resultset@imob')
+              return json(res, 200, {
+                status: true,
+                resultSet: { usuario: { nome: 'Adm' }, accessToken: IMOB_TOKEN },
+              });
+            if (body.login === 'texto@imob') return json(res, 200, { status: true, resultSet: IMOB_TOKEN });
+            if (body.login === 'cabecalho@imob') {
+              res.setHeader('X-Authorization', `Bearer ${IMOB_TOKEN}`);
+              return json(res, 200, { status: true, resultSet: { logado: true } });
+            }
+            if (body.login === 'estranho@imob')
+              return json(res, 200, { status: true, resultSet: { idUsuario: 7, nome: 'Adm', hash: 'abc' } });
+          }
+          if (body.login === 'falso@imob')
+            return json(res, 200, { status: false, message: 'Usuário ou senha incorretos.' });
           if (body.login !== 'admin@imob' || body.password !== 'senha-do-crm')
             return json(res, 401, { message: 'Login ou senha inválidos.' });
           return json(res, 200, { status: true, data: { token: IMOB_TOKEN } });

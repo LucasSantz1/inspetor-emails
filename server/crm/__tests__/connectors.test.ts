@@ -411,10 +411,33 @@ describe('ImobiBrasil: API completa com token', () => {
   });
 
   it('acha o token na resposta do login em formatos diferentes', () => {
-    expect(tokenFromLogin({ token: 'a.b.c' })).toBe('a.b.c');
-    expect(tokenFromLogin({ data: { access_token: 'Bearer a.b.c' } })).toBe('a.b.c');
-    expect(tokenFromLogin({ result: { user: { jwt: 'x' } } })).toBe('x');
+    const t = 'eyJhbGciOiJIUzI1NiJ9.eyJzdWIiOiIxIn0.c2lnbmF0dXJlLWRvLXRva2Vu';
+    expect(tokenFromLogin({ token: t })).toBe(t);
+    expect(tokenFromLogin({ data: { access_token: `Bearer ${t}` } })).toBe(t);
+    expect(tokenFromLogin({ result: { user: { jwt: t } } })).toBe(t);
+    expect(tokenFromLogin({ status: true, resultSet: { AccessToken: t } })).toBe(t);
+    expect(tokenFromLogin({ status: true, resultSet: t })).toBe(t);
+    expect(tokenFromLogin({ status: true, resultSet: { sessao: { tokenDeAcesso: t } } })).toBe(t);
+    expect(tokenFromLogin({ status: true, resultSet: [{ qualquerCampo: t }] })).toBe(t);
+    expect(tokenFromLogin({ refreshToken: t })).toBeNull(); // o de renovação não abre a API
     expect(tokenFromLogin({ status: true })).toBeNull();
+  });
+
+  it('login: token em resultSet, como texto ou no cabeçalho; status false é senha errada', async () => {
+    for (const login of ['resultset@imob', 'texto@imob', 'cabecalho@imob'])
+      expect(
+        (await ok<{ token: string }>('imobibrasil-token', { login, password: 'senha-do-crm' })).token,
+      ).toBe(IMOB_TOKEN);
+    const wrong = await call('imobibrasil-token', { login: 'falso@imob', password: 'qualquer' });
+    expect(wrong.body).toMatchObject({ ok: false, error: { code: 'AUTH_FAILED' } });
+    if (!wrong.body.ok) expect(wrong.body.error.message).toContain('Usuário ou senha incorretos');
+    // Formato desconhecido: a mensagem mostra só os nomes dos campos, para o suporte achar o token.
+    const odd = await call('imobibrasil-token', { login: 'estranho@imob', password: 'senha-do-crm' });
+    expect(odd.body).toMatchObject({ ok: false, error: { code: 'BAD_RESPONSE' } });
+    if (!odd.body.ok) {
+      expect(odd.body.error.message).toContain('resultSet: {idUsuario, nome, hash}');
+      expect(odd.body.error.message).not.toContain('abc');
+    }
   });
 });
 

@@ -106,7 +106,7 @@ describe('senhas de e-mail no servidor (PLT-08)', () => {
     expect(store.getState().accounts).toHaveLength(2);
   });
 
-  it('conta desconectada em outro aparelho sai deste navegador também', async () => {
+  it('conta que sumiu do servidor não é apagada sozinha: as mensagens daqui ficam', async () => {
     useAuthStore.setState({ mode: 'login', user: USER });
     const repo = new IndexedDbFolderRepository(`srv-${Math.random()}`, { kdfIterations: 1000 });
     const store = createAccountsStore(repo, repo);
@@ -114,8 +114,8 @@ describe('senhas de e-mail no servidor (PLT-08)', () => {
     expect(await repo.getAccount(account.id)).toBeDefined();
     stored = []; // o servidor não tem mais a conta
     await store.getState().loadAccounts();
-    expect(await repo.getAccount(account.id)).toBeUndefined();
-    expect(store.getState().accounts).toHaveLength(0);
+    expect(await repo.getAccount(account.id)).toBeDefined();
+    expect(store.getState().accounts).toHaveLength(1);
   });
 
   it('auditor não abre a janela de escrever', () => {

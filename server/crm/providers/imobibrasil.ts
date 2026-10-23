@@ -43,19 +43,127 @@ export const IMOBIBRASIL_MAX_PER_MINUTE = 18;
 /* ---------------- token ---------------- */
 
 /** Procura o token na resposta do login (o nome do campo pode variar entre versões da API). */
-export function tokenFromLogin(body: unknown): string | null {
-  if (typeof body === 'string') return body.trim() || null;
-  if (!body || typeof body !== 'object') return null;
-  const o = body as Record<string, unknown>;
-  for (const key of ['token', 'accessToken', 'access_token', 'jwt', 'bearer', 'authorization']) {
-    const v = o[key];
-    if (typeof v === 'string' && v.trim()) return v.trim().replace(/^Bearer\s+/i, '');
+/** Nomes de campo que costumam trazer o token, em ordem de preferência. */
+const TOKEN_KEYS = [
+  'token',
+  'accesstoken',
+  'access_token',
+  'authtoken',
+  'auth_token',
+  'apitoken',
+  'api_token',
+  'tokenacesso',
+  'token_acesso',
+  'jwt',
+  'idtoken',
+  'id_token',
+  'bearer',
+  'authorization',
+  'x-authorization',
+];
+/** Onde o token costuma vir embrulhado (o ImobiBrasil responde `{ status, resultSet }`). */
+const TOKEN_CONTAINERS = [
+  'resultset',
+  'data',
+  'dados',
+  'result',
+  'retorno',
+  'response',
+  'payload',
+  'auth',
+  'session',
+  'sessao',
+  'user',
+  'usuario',
+  'account',
+  'conta',
+];
+
+const JWT = /^[\w-]{8,}\.[\w-]{8,}\.[\w-]{8,}$/;
+
+function asToken(v: unknown): string | null {
+  if (typeof v !== 'string') return null;
+  const t = v.trim().replace(/^Bearer\s+/i, '');
+  return t.length >= 16 && t.length <= 4000 && !/\s/.test(t) ? t : null;
+}
+
+function lowerKeys(o: Record<string, unknown>): Map<string, unknown> {
+  return new Map(Object.entries(o).map(([k, v]) => [k.toLowerCase(), v]));
+}
+
+/**
+ * Acha o token na resposta do login. O ImobiBrasil não documenta este retorno, então procuramos
+ * nos nomes e lugares de costume (inclusive `resultSet`), depois em qualquer campo cujo nome fale
+ * de token e, por fim, em qualquer texto com cara de JWT.
+ */
+export function tokenFromLogin(body: unknown, depth = 0): string | null {
+  if (depth > 5 || body === null || body === undefined) return null;
+  if (typeof body === 'string') return depth === 0 || JWT.test(body.trim()) ? asToken(body) : null;
+  if (Array.isArray(body)) {
+    for (const item of body) {
+      const found = tokenFromLogin(item, depth + 1);
+      if (found) return found;
+    }
+    return null;
   }
-  for (const key of ['data', 'result', 'retorno', 'response', 'user', 'usuario', 'account']) {
-    const found = tokenFromLogin(o[key]);
+  if (typeof body !== 'object') return null;
+  const o = lowerKeys(body as Record<string, unknown>);
+  for (const key of TOKEN_KEYS) {
+    const found = asToken(o.get(key));
+    if (found) return found;
+  }
+  for (const key of TOKEN_CONTAINERS) {
+    const v = o.get(key);
+    if (typeof v === 'string' && depth === 0 && key === 'resultset') {
+      const found = asToken(v);
+      if (found) return found;
+    }
+    const found = tokenFromLogin(v, depth + 1);
+    if (found) return found;
+  }
+  // Qualquer outro campo cujo nome fale de token (menos o de renovação, que não abre a API).
+  for (const [key, v] of o) {
+    if (/refresh/.test(key) || !/token|jwt|bearer|authori/.test(key)) continue;
+    const found = asToken(v) ?? tokenFromLogin(v, depth + 1);
+    if (found) return found;
+  }
+  for (const [key, v] of o) {
+    if (/refresh/.test(key)) continue;
+    if (typeof v === 'string' && JWT.test(v.trim())) return v.trim();
+    if (v && typeof v === 'object') {
+      const found = tokenFromLogin(v, depth + 1);
+      if (found) return found;
+    }
+  }
+  return null;
+}
+
+/** Token mandado no cabeçalho da resposta, quando não vem no corpo. */
+export function tokenFromHeaders(headers: Record<string, string | string[] | undefined>): string | null {
+  for (const name of [
+    'authorization',
+    'x-authorization',
+    'token',
+    'x-token',
+    'x-access-token',
+    'access-token',
+  ]) {
+    const v = headers[name];
+    const found = asToken(Array.isArray(v) ? v[0] : v);
     if (found) return found;
   }
   return null;
+}
+
+/** Só os nomes dos campos da resposta (nunca os valores), para a mensagem de erro ajudar. */
+export function responseShape(body: unknown, depth = 0): string {
+  if (Array.isArray(body)) return `[${body.length ? responseShape(body[0], depth + 1) : ''}]`;
+  if (!body || typeof body !== 'object') return typeof body;
+  if (depth >= 2) return '{…}';
+  const entries = Object.entries(body as Record<string, unknown>).slice(0, 15);
+  return `{${entries
+    .map(([k, v]) => (v && typeof v === 'object' ? `${k}: ${responseShape(v, depth + 1)}` : k))
+    .join(', ')}}`;
 }
 
 /** Mensagem de erro que a API devolve (em português, normalmente). */
@@ -96,9 +204,22 @@ export async function imobibrasilLogin(http: HttpClient, login: string, password
       `O ImobiBrasil recusou o login${detail ? `: ${detail}` : ''}. Use o login e a senha do acesso administrador do CRM.`,
     );
   }
-  const token = tokenFromLogin(parseJson(ensureOk(res, NAME), NAME));
-  if (!token || token.length > 4000 || /\s/.test(token))
-    throw new CrmError('BAD_RESPONSE', 'O ImobiBrasil aceitou o login, mas não devolveu um token.');
+  const body = parseJson(ensureOk(res, NAME), NAME);
+  // O envelope `{ status: false, message }` com HTTP 200 é login recusado, não aceito.
+  const status = (body as { status?: unknown } | null)?.status;
+  if (status === false || status === 'false' || status === 'error' || status === 0) {
+    const detail = apiMessage(res);
+    throw new CrmError(
+      'AUTH_FAILED',
+      `O ImobiBrasil recusou o login${detail ? `: ${detail}` : ''}. Use o login e a senha do acesso administrador do CRM.`,
+    );
+  }
+  const token = tokenFromLogin(body) ?? tokenFromHeaders(res.headers);
+  if (!token)
+    throw new CrmError(
+      'BAD_RESPONSE',
+      `O ImobiBrasil aceitou o login, mas o token não veio onde esperávamos. Resposta recebida (só os nomes dos campos): ${responseShape(body).slice(0, 300)}. Mande esta mensagem para o suporte do projeto.`,
+    );
   return { token, expiresAt: tokenExpiry(token) };
 }
 

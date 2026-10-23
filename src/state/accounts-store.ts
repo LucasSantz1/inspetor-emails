@@ -92,6 +92,8 @@ const ACTION_LABEL: Record<MailAction, string> = {
 };
 
 export function createAccountsStore(accountsRepo: AccountRepository, foldersRepo: FolderRepository) {
+  /** Última conta usada no "De" nesta aba. */
+  let lastFromAccount: string | null = null;
   return create<AccountsState>()((set, get) => {
     const folders = () => useFoldersStore.getState();
 
@@ -129,7 +131,7 @@ export function createAccountsStore(accountsRepo: AccountRepository, foldersRepo
 
       /**
        * PLT-08: leva para o servidor as senhas que estavam neste navegador, traz as contas que a
-       * pessoa conectou em outro aparelho e tira daqui as que ela desconectou em outro aparelho.
+       * pessoa conectou em outro aparelho e avisa das que não estão mais no servidor.
        */
       async syncServerAccounts() {
         let moved = 0;
@@ -154,23 +156,20 @@ export function createAccountsStore(accountsRepo: AccountRepository, foldersRepo
             if (known.has(s.id)) continue;
             added.push((await accountsRepo.saveAccount(localInputFromServer(s))).id);
           }
-          // Desconectada em outro aparelho: a cópia daqui (pastas e mensagens) sai também.
+          // Não está mais no servidor (desconectada em outro aparelho, ou servidor reinstalado). Nada
+          // é apagado sozinho: as mensagens deste navegador continuam; a pessoa decide se remove.
           const onServer = new Set(stored.map((s) => s.id));
           const gone = get().accounts.filter(
             (a) => a.serverId && !onServer.has(a.serverId) && !migrated.has(a.serverId),
           );
-          for (const a of gone) await accountsRepo.deleteAccount(a.id);
-          if (gone.length) {
-            const active = folders().folders.find((f) => f.id === folders().activeFolderId);
-            if (gone.some((a) => a.id === active?.source?.accountId)) await folders().openFolder(null);
-            await folders().loadFolders();
-            toast.message(
-              gone.length === 1
-                ? `A conta ${gone[0]!.email} foi desconectada em outro aparelho`
-                : `${gone.length} contas foram desconectadas em outro aparelho`,
-            );
-          }
-          if (moved || added.length || gone.length) set({ accounts: await accountsRepo.listAccounts() });
+          for (const a of gone)
+            toast.warning(`A conta ${a.email} não está mais no servidor`, {
+              description:
+                'Foi desconectada em outro aparelho ou o servidor foi reinstalado. As mensagens deste navegador continuam aqui; para voltar a receber, conecte de novo.',
+              duration: 15_000,
+              action: { label: 'Remover daqui', onClick: () => void get().removeAccount(a.id) },
+            });
+          if (moved || added.length) set({ accounts: await accountsRepo.listAccounts() });
           for (const id of added) await get().refreshMailboxes(id, { silent: true });
           if (moved)
             toast.success('Senhas dos e-mails protegidas no servidor', {
@@ -381,7 +380,15 @@ export function createAccountsStore(accountsRepo: AccountRepository, foldersRepo
           });
           return;
         }
-        const fallback = get().accounts[0]?.id ?? null;
+        // "De" padrão: a conta da pasta aberta (cada conta com os seus enviados); senão, a última
+        // usada; senão, a primeira.
+        const has = (id: string | null | undefined) => !!id && get().accounts.some((a) => a.id === id);
+        const active = folders().folders.find((f) => f.id === folders().activeFolderId);
+        const fallback =
+          (has(active?.source?.accountId) ? active!.source!.accountId : null) ??
+          (has(lastFromAccount) ? lastFromAccount : null) ??
+          get().accounts[0]?.id ??
+          null;
         const base = { ...emptyDraft(fallback), ...draft, accountId: draft.accountId ?? fallback };
         // PRD-10: a assinatura da conta entra antes do texto citado (dá para editar ou apagar).
         const signature = get()
@@ -466,7 +473,8 @@ export function createAccountsStore(accountsRepo: AccountRepository, foldersRepo
             },
           });
           set({ composer: null });
-          toast.success('E-mail enviado', {
+          lastFromAccount = account.id;
+          toast.success(`E-mail enviado por ${account.email}`, {
             description: result.savedTo
               ? 'Uma cópia foi salva em “Enviados”.'
               : protocolOf(account) === 'pop3'

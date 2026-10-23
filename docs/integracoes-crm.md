@@ -146,18 +146,19 @@ Preços aceitam `450000`, `450000.00`, `450.000,00` ou `R$ 450.000`.
 ## CRM da empresa (com o login da equipe)
 
 Com o [login da equipe](login-da-equipe.md) ligado, o CRM é **da empresa**: o **administrador**
-conecta uma vez em **Configurações → Integrações** e todo mundo usa — corretores, gestores e auditores
-veem o cliente e buscam imóveis sem nunca ver uma chave. Na lista, cada integração mostra
+(ou o **gestor**) conecta uma vez em **Configurações → Integrações** e todo mundo usa — corretores e
+auditores veem o cliente e buscam imóveis sem nunca ver uma chave. Quem quiser também conecta um CRM só
+para si (fica **Só aqui**, neste navegador, como sem o login). Na lista, cada integração mostra
 **Empresa** (no servidor) ou **Só aqui** (deste navegador, de antes do login).
 
 - As chaves ficam no servidor em **cifra de envelope** (chave própria por integração, cifrada pela
   `APP_MASTER_KEY`), amarradas à empresa, e entram na rotação (`npm run chaves:rotacionar`).
 - Para usar, o navegador manda só o id da integração; o servidor monta a conexão. Quem não é
   administrador não consegue trocar o endereço para onde a chave vai (o servidor recusa).
-- Só o administrador adiciona, troca chaves, gera o token do ImobiBrasil e vê o token guardado — e ver
+- Só administrador e gestor adicionam, trocam chaves e veem o token guardado do CRM da empresa — e ver
   o token fica na [trilha de auditoria](login-da-equipe.md#trilha-de-auditoria).
-- O que já estava conectado no navegador do administrador sobe sozinho para a empresa (com as chaves)
-  na primeira entrada depois da atualização, e sai do navegador.
+- O que já estava conectado no navegador do administrador ou gestor sobe sozinho para a empresa (com as
+  chaves) e sai do navegador; se uma não subir, continua funcionando aqui.
 
 ## Segurança e privacidade
 

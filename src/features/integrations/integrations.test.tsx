@@ -322,19 +322,106 @@ describe('CRM da empresa (INT-05)', () => {
     useIntegrationsStore.setState({ integrations: [] });
   });
 
-  it('corretor vê o CRM da empresa só para usar: sem formulário, sem "Adicionar"', async () => {
-    api((path) =>
-      path === '/api/auth/integracoes-crm' ? { ok: true, data: [STORED] } : { ok: true, data: {} },
-    );
+  it('corretor usa o CRM da empresa sem ver chave e ainda conecta um só para ele, neste navegador', async () => {
+    const calls: string[] = [];
+    api((path) => {
+      calls.push(path);
+      return path === '/api/auth/integracoes-crm' ? { ok: true, data: [STORED] } : { ok: true, data: {} };
+    });
     useAuthStore.setState({ mode: 'login', user: user('corretor') });
     await act(async () => useIntegrationsStore.getState().load());
     await act(async () => root.render(<SettingsDialog />));
     await act(async () => useIntegrationsStore.getState().openDialog({ kind: 'edit', id: STORED.id }));
     const text = document.body.textContent ?? '';
-    expect(text).toContain('Configurado pelo administrador para a empresa toda');
-    expect(text).not.toContain('Procurar CRM');
+    expect(text).toContain('Configurado pelo administrador ou gestor para a empresa toda');
     expect(document.getElementById('crm-field-headerValue')).toBeNull();
     expect(buttonByText('Salvar')).toBeUndefined();
+    // Como na 0.19: dá para conectar um CRM pessoal, que fica só neste navegador.
+    expect(document.querySelector('input[aria-label="Procurar CRM"]')).not.toBeNull();
+    const own = await useIntegrationsStore.getState().save({
+      provider: 'feed-xml',
+      label: 'Meu XML',
+      settings: { feedUrl: 'https://crm.exemplo.com.br/portais.xml' },
+    });
+    expect(own.company).toBeFalsy();
+    expect(calls).not.toContain('/api/auth/integracao-crm-salvar');
+    expect(useIntegrationsStore.getState().integrations.map((i) => i.label)).toEqual([
+      'CRM da matriz',
+      'Meu XML',
+    ]);
+    await useIntegrationsStore.getState().remove(own.id);
+    useIntegrationsStore.setState({ integrations: [] });
+  });
+
+  it('gestor também cuida do CRM da empresa; uma integração que não sobe fica funcionando aqui', async () => {
+    let first = true;
+    api((path) => {
+      if (path === '/api/auth/integracao-crm-salvar') {
+        if (first) {
+          first = false;
+          return { ok: false, error: { code: 'INVALIDO', message: 'falhou' } };
+        }
+        return { ok: true, data: { ...STORED, id: 'subiu' } };
+      }
+      if (path === '/api/auth/integracoes-crm') return { ok: true, data: [] };
+      return { ok: true, data: {} };
+    });
+    await useIntegrationsStore
+      .getState()
+      .save({ provider: 'feed-xml', label: 'A', settings: { feedUrl: 'https://a.example/x.xml' } });
+    await useIntegrationsStore
+      .getState()
+      .save({ provider: 'feed-xml', label: 'B', settings: { feedUrl: 'https://b.example/x.xml' } });
+    useAuthStore.setState({ mode: 'login', user: user('gestor' as 'admin') });
+    await act(async () => useIntegrationsStore.getState().load());
+    const labels = useIntegrationsStore.getState().integrations.map((i) => i.label);
+    expect(labels).toHaveLength(1); // uma subiu (a lista da empresa veio vazia neste teste), a outra ficou
+    for (const i of useIntegrationsStore.getState().integrations)
+      await useIntegrationsStore.getState().remove(i.id);
+    useIntegrationsStore.setState({ integrations: [] });
+  });
+
+  it('administrador gera o token do ImobiBrasil: ele aparece na tela e vai cifrado para a empresa', async () => {
+    const TOKEN = 'eyJhbGciOiJIUzI1NiJ9.eyJzdWIiOiIxIn0.c2lnbmF0dXJhLWRvLXRva2Vu';
+    const saves: Record<string, unknown>[] = [];
+    api((path, body) => {
+      if (path === '/api/crm/imobibrasil-token') return { ok: true, data: { token: TOKEN, expiresAt: null } };
+      if (path === '/api/crm/test')
+        return { ok: true, data: { capabilities: ['properties'], message: 'Token aceito.' } };
+      if (path === '/api/auth/integracao-crm-salvar') {
+        saves.push(body);
+        return {
+          ok: true,
+          data: {
+            ...STORED,
+            id: 'imob-1',
+            provider: 'imobibrasil',
+            label: 'ImobiBrasil',
+            settings: { apiServer: '2' },
+            secretKeys: ['apiToken'],
+          },
+        };
+      }
+      if (path === '/api/auth/integracoes-crm') return { ok: true, data: [] };
+      return { ok: true, data: {} };
+    });
+    useAuthStore.setState({ mode: 'login', user: user('admin') });
+    await act(async () => useIntegrationsStore.getState().load());
+    await act(async () => root.render(<SettingsDialog />));
+    await act(async () =>
+      useIntegrationsStore.getState().openDialog({ kind: 'new', provider: 'imobibrasil' }),
+    );
+    await act(async () =>
+      type(document.getElementById('imobibrasil-login') as HTMLInputElement, 'admin@imob'),
+    );
+    await act(async () =>
+      type(document.getElementById('imobibrasil-senha') as HTMLInputElement, 'senha-do-crm'),
+    );
+    await act(async () => buttonByText('Gerar token')!.click());
+    await act(async () => new Promise((r) => setTimeout(r, 50)));
+    expect(document.querySelector('[data-testid="imobibrasil-token"]')?.textContent).toBe(TOKEN);
+    expect(saves[0]).toMatchObject({ provider: 'imobibrasil', secrets: { apiToken: TOKEN } });
+    expect(useIntegrationsStore.getState().integrations[0]).toMatchObject({ id: 'imob-1', company: true });
     useIntegrationsStore.setState({ integrations: [] });
   });
 });

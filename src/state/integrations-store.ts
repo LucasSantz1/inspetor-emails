@@ -169,15 +169,22 @@ export function createIntegrationsStore(repo: IntegrationRepository = integratio
     freshToken: null,
 
     async load() {
+      let local: Integration[] = [];
       try {
-        let local = await repo.listIntegrations();
-        if (!companyMode()) {
-          set({ integrations: local, loaded: true });
-          return;
-        }
-        // O administrador leva para a empresa o que estava só neste navegador (com as chaves).
-        if (canManageCrm() && local.length) {
-          for (const i of local) {
+        local = await repo.listIntegrations();
+      } catch {
+        /* cofre bloqueado: segue com as da empresa */
+      }
+      if (!companyMode()) {
+        set({ integrations: local, loaded: true });
+        return;
+      }
+      // Quem cuida do CRM leva para a empresa o que estava só neste navegador (com as chaves). Uma
+      // que falhar fica aqui, funcionando, e é tentada de novo na próxima abertura.
+      if (canManageCrm() && local.length) {
+        const moved: Integration[] = [];
+        for (const i of local) {
+          try {
             await authApi.saveCrmIntegration({
               provider: i.provider,
               label: i.label,
@@ -185,26 +192,39 @@ export function createIntegrationsStore(repo: IntegrationRepository = integratio
               secrets: await repo.readIntegrationSecrets(i),
             });
             await repo.deleteIntegration(i.id);
+            moved.push(i);
+          } catch {
+            /* fica no navegador */
           }
+        }
+        if (moved.length)
           toast.success(
-            local.length === 1
-              ? 'A integração deste navegador agora vale para a empresa toda'
-              : `${local.length} integrações deste navegador agora valem para a empresa toda`,
+            moved.length === 1
+              ? `${moved[0]!.label} agora vale para a empresa toda`
+              : `${moved.length} integrações deste navegador agora valem para a empresa toda`,
             { description: 'As chaves ficam cifradas no servidor e não estão mais neste navegador.' },
           );
-          local = [];
-        }
-        const company = (await authApi.crmIntegrations()).map(fromServer);
-        set({ integrations: [...company, ...local], loaded: true });
-      } catch {
-        set({ loaded: true });
+        if (moved.length < local.length)
+          toast.warning('Algumas integrações ficaram só neste navegador', {
+            description: 'Elas continuam funcionando aqui. O app tenta levar para a empresa de novo depois.',
+          });
+        local = local.filter((i) => !moved.includes(i));
       }
+      let company: Integration[] = [];
+      try {
+        company = (await authApi.crmIntegrations()).map(fromServer);
+      } catch {
+        /* servidor fora do ar agora: mostra ao menos as deste navegador */
+      }
+      set({ integrations: [...company, ...local], loaded: true });
     },
 
     async save(input, id) {
       const current = id ? get().integrations.find((i) => i.id === id) : undefined;
-      if (companyMode() && (!current || current.company)) {
-        if (!canManageCrm()) throw new Error('Só administradores conectam o CRM da empresa.');
+      // CRM da empresa: quem cuida do CRM (administrador e gestor). Os outros ainda podem conectar um
+      // CRM só para si, neste navegador, como antes.
+      if (companyMode() && (current ? current.company : canManageCrm())) {
+        if (!canManageCrm()) throw new Error('Só administradores e gestores mudam o CRM da empresa.');
         const saved = fromServer(
           await authApi.saveCrmIntegration({
             ...(current ? { id: current.id } : {}),

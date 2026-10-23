@@ -125,7 +125,12 @@ export function ImobiBrasilToken({
               className="bg-muted min-w-0 flex-1 rounded px-2 py-1.5 font-mono text-xs break-all"
               data-testid="imobibrasil-token"
             >
-              {shown ?? (fresh ? mask(fresh) : '•••••••• (cifrado neste navegador)')}
+              {shown ??
+                (fresh
+                  ? mask(fresh)
+                  : integration?.company
+                    ? '•••••••• (cifrado no servidor)'
+                    : '•••••••• (cifrado neste navegador)')}
             </code>
             <Button
               type="button"

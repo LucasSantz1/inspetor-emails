@@ -1,7 +1,7 @@
 {
   "name": "inspetor-emails",
   "private": true,
-  "version": "0.20.0",
+  "version": "0.20.1",
   "description": "Cliente de e-mail web com detecção de golpes, para rodar no servidor da própria empresa (Docker) ou na Vercel.",
   "type": "module",
   "engines": {
