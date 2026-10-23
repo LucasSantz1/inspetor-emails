@@ -4,7 +4,10 @@
  */
 import { MailApiError } from '@/services/mail/api-client';
 
-export type Cargo = 'admin' | 'gestor' | 'corretor' | 'auditor';
+import type { Cargo, Permissao } from '@/shared/permissions';
+import type { ServerEndpoint } from '@/shared/mail-api';
+
+export type { Cargo, Permissao };
 
 export interface AuthUser {
   readonly id: string;
@@ -16,7 +19,40 @@ export interface AuthUser {
   readonly segundoFator: boolean;
   /** Entrou com a senha temporária: precisa criar a própria antes de usar o app. */
   readonly trocarSenha: boolean;
+  /** O que o cargo permite (a tela esconde o resto; o servidor confere em cada pedido). */
+  readonly permissoes?: readonly Permissao[];
 }
+
+/** Um registro da trilha de auditoria. */
+export interface AuditEntry {
+  readonly id: string;
+  readonly acao: string;
+  readonly quando: number;
+  readonly pessoaId: string | null;
+  readonly pessoa: string | null;
+  readonly alvo: string | null;
+  readonly detalhes: Record<string, unknown>;
+  readonly ip: string | null;
+}
+
+/** Conta de e-mail guardada no servidor (sem a senha). */
+export interface StoredMailAccount {
+  readonly id: string;
+  readonly rotulo: string;
+  readonly nomeExibicao: string;
+  readonly email: string;
+  readonly protocol: 'imap' | 'pop3';
+  readonly imap: ServerEndpoint;
+  readonly smtp: ServerEndpoint;
+  readonly allowInvalidCertificate: boolean;
+  readonly signature: { text: string; withLogo: boolean } | null;
+  readonly atualizadoEm: number;
+}
+
+export type StoredMailAccountInput = Omit<StoredMailAccount, 'id' | 'atualizadoEm'> & {
+  readonly id?: string;
+  readonly password?: string;
+};
 
 export type AuthStatus =
   | { readonly mode: 'codigo' }
@@ -94,6 +130,12 @@ export const authApi = {
   resetPassword: (id: string) => call<TemporaryAccess>('equipe-senha', { id }),
   resetTwoFactor: (id: string) => call('equipe-2fa', { id }),
   setActive: (id: string, ativo: boolean) => call('equipe-ativo', { id, ativo }),
+  setRole: (id: string, cargo: Cargo) => call('equipe-cargo', { id, cargo }),
+  audit: (filtro: { usuarioId?: string; acao?: string; limite?: number } = {}) =>
+    call<AuditEntry[]>('auditoria', filtro),
+  mailAccounts: () => call<StoredMailAccount[]>('contas-email', {}),
+  saveMailAccount: (input: StoredMailAccountInput) => call<{ id: string }>('conta-email-salvar', input),
+  removeMailAccount: (id: string) => call('conta-email-remover', { id }),
 };
 
 /** Sugestão de usuário a partir do nome: "Ana Souza" → "ana.souza". */

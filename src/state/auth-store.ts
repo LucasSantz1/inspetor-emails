@@ -6,6 +6,7 @@ import { create } from 'zustand';
 import { authApi, type AuthUser } from '@/services/auth/auth-api';
 import { onSessionExpired } from '@/services/mail/api-client';
 import { useSettingsStore } from './settings-store';
+import { pode, type Permissao } from '@/shared/permissions';
 
 const LAST_USER_KEY = 'inspetor:ultimo-usuario';
 
@@ -85,3 +86,16 @@ export const useAuthStore = create<AuthState>()((set, get) => {
     openProfile: () => useSettingsStore.getState().openSettings('conta'),
   };
 });
+
+/**
+ * O cargo permite? Sem login da equipe (código de acesso) não há cargos: tudo liberado. A decisão
+ * de verdade é do servidor; isto só esconde o que não dá para usar.
+ */
+export function canDo(state: Pick<AuthState, 'mode' | 'user'>, permissao: Permissao): boolean {
+  if (state.mode !== 'login') return true;
+  const user = state.user;
+  if (!user) return false;
+  return user.permissoes ? user.permissoes.includes(permissao) : pode(user.cargo, permissao);
+}
+
+export const useCan = (permissao: Permissao) => useAuthStore((s) => canDo(s, permissao));

@@ -36,6 +36,8 @@ um critério medido.
 - [x] Login individual com segundo fator e sessão em cookie seguro (PLT-05, SEC-08), convites e desativação (PLT-06), assinatura com a logo (PRD-10) — Sprint 5, versão 0.13.0 ([docs/login-da-equipe.md](docs/login-da-equipe.md))
 - [x] Acesso simples como webmail: usuário e senha, cadastro pelo administrador com senha temporária, duas etapas opcional — versão 0.14.0 ([ADR-0012](docs/adr/0012-acesso-simples.md))
 - [x] Configurações num lugar só (engrenagem com seções), versão 0.15.0
+- [x] ImobiBrasil: token da API, servidor 1 ou 2, cadastro do remetente como cliente — versões 0.16 a 0.18
+- [x] Cargos com permissões no servidor e trilha de auditoria (PLT-07), senhas dos e-mails cifradas no servidor com rotação da chave (PLT-08) — Sprint 6, versão 0.19.0 ([ADR-0013](docs/adr/0013-cargos-e-cofre-no-servidor.md))
 
 Login individual com MFA e sessão em cookie seguro (SEC-08), bloqueio de força bruta compartilhado no Redis (SEC-09), política do administrador que exige o cofre (SEC-10),
 login e banco (PostgreSQL, veja `docs/banco-de-dados.md`), cargos e trilha de auditoria, cofre de senhas, e-mails em tempo real

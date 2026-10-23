@@ -9,5 +9,5 @@
     "sourceMap": true
   },
   "include": [],
-  "files": ["server/standalone.ts", "server/db/cli.ts"]
+  "files": ["server/standalone.ts", "server/db/cli.ts", "server/auth/rotate-cli.ts"]
 }

@@ -1,9 +1,9 @@
 import type { CrmErrorCode } from '@/shared/crm-api';
 import type {
+  ClientMailRequest,
   MailApiResult,
   MailErrorCode,
   MailOperation,
-  MailRequest,
   MailResponses,
 } from '@/shared/mail-api';
 
@@ -53,7 +53,7 @@ export function onSessionExpired(listener: () => void): () => void {
 /** Cliente fino e tipado das funções /api/mail/*. */
 export function callMail<Op extends MailOperation>(
   op: Op,
-  body: MailRequest<Op>,
+  body: ClientMailRequest<Op>,
   fetcher: Fetcher = fetch,
 ): Promise<MailResponses[Op]> {
   return callApi<MailResponses[Op]>(`/api/mail/${op}`, body, fetcher);

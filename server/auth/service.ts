@@ -20,8 +20,10 @@ import {
   needsRehash,
   newTemporaryPassword,
   newToken,
-  openWithKey,
+  openWithRing,
   sealWithKey,
+  singleKeyring,
+  type Keyring,
   tokenHash,
   verifyPassword,
 } from './crypto.js';
@@ -31,12 +33,23 @@ const MIN = 60_000;
 const HOUR = 60 * MIN;
 const DAY = 24 * HOUR;
 
-export type Cargo = 'admin' | 'gestor' | 'corretor' | 'auditor';
+import {
+  CARGOS,
+  MENSAGEM_SEM_PERMISSAO,
+  cargosGeridosPor,
+  pode,
+  type Cargo,
+  type Permissao,
+} from '../../src/shared/permissions.js';
+
+export type { Cargo };
 /** Cargos que o administrador escolhe ao cadastrar alguém. */
-export const TEAM_ROLES: readonly Cargo[] = ['admin', 'corretor'];
+export const TEAM_ROLES: readonly Cargo[] = CARGOS;
 
 export interface AuthConfig {
   readonly masterKey: Buffer;
+  /** Chave mestra atual + anteriores (rotação). Sem ele, só a `masterKey`. */
+  readonly keyring?: Keyring;
   readonly now?: () => number;
   /** Sessão cai depois deste tempo sem uso. Padrão: 8 horas. */
   readonly idleMs?: number;
@@ -156,6 +169,7 @@ export function createAuthService(db: Db, config: AuthConfig) {
   const byIp = new Throttle(20, 15 * MIN, 15 * MIN);
   const hash = (password: string) => hashPassword(password, config.passwordParams);
   const totpContext = (userId: string) => `totp:${userId}`;
+  const ring = config.keyring ?? singleKeyring(config.masterKey);
 
   async function audit(
     q: Queryable,
@@ -219,8 +233,19 @@ export function createAuthService(db: Db, config: AuthConfig) {
     return rows.length > 0;
   }
 
-  function requireAdmin(user: SessionUser) {
-    if (user.cargo !== 'admin') throw new AuthError('PROIBIDO', 'Só administradores podem fazer isso.');
+  function requirePermission(user: SessionUser, permissao: Permissao) {
+    if (!pode(user.cargo, permissao)) throw new AuthError('PROIBIDO', MENSAGEM_SEM_PERMISSAO[permissao]);
+  }
+
+  /** Gestor só mexe em corretores e auditores; administrador, em todos. */
+  async function requireManageable(q: Queryable, user: SessionUser, id: string) {
+    requirePermission(user, 'equipe.gerir');
+    const { rows } = await q.query<{ cargo: Cargo }>('SELECT cargo FROM usuarios WHERE id = $1', [id]);
+    const target = rows[0];
+    if (!target) throw new AuthError('NAO_ENCONTRADO', 'Pessoa não encontrada.');
+    if (!cargosGeridosPor(user.cargo).includes(target.cargo))
+      throw new AuthError('PROIBIDO', 'Gestores cuidam só de corretores e auditores.');
+    return target;
   }
 
   function checkNewPassword(password: string, context: { email?: string; name?: string; user?: string }) {
@@ -299,7 +324,7 @@ export function createAuthService(db: Db, config: AuthConfig) {
       if (user.totp_cifrado) {
         const code = (input.codigo ?? '').trim();
         if (!code) throw new AuthError('SEGUNDO_FATOR', 'Digite o código de verificação do celular.');
-        const secret = openWithKey(config.masterKey, user.totp_cifrado, totpContext(user.id));
+        const secret = openWithRing(ring, user.totp_cifrado, totpContext(user.id));
         usedStep = verifyTotp(secret, code, t, Number(user.totp_ultimo_passo));
         if (usedStep === null) {
           const h = sha(code.toLowerCase());
@@ -411,7 +436,7 @@ export function createAuthService(db: Db, config: AuthConfig) {
       await db.forCompany(user.empresaId, (q) =>
         q.query('UPDATE usuarios SET totp_pendente = $2 WHERE id = $1', [
           user.id,
-          sealWithKey(config.masterKey, secret, totpContext(user.id)),
+          sealWithKey(ring.current, secret, totpContext(user.id)),
         ]),
       );
       return { secret, uri: otpauthUri(secret, user.usuario) };
@@ -426,7 +451,7 @@ export function createAuthService(db: Db, config: AuthConfig) {
         );
         const pending = rows[0]?.totp_pendente;
         if (!pending) throw new AuthError('INVALIDO', 'Comece a ativação de novo.');
-        const secret = openWithKey(config.masterKey, pending, totpContext(user.id));
+        const secret = openWithRing(ring, pending, totpContext(user.id));
         const step = verifyTotp(secret, codigo, now());
         if (step === null)
           throw new AuthError('SEGUNDO_FATOR', 'Código inválido. Confira a hora do celular.');
@@ -462,8 +487,10 @@ export function createAuthService(db: Db, config: AuthConfig) {
       input: { nome: string; usuario: string; cargo: Cargo; email?: string },
       ip: string,
     ) {
-      requireAdmin(user);
+      requirePermission(user, 'equipe.gerir');
       if (!TEAM_ROLES.includes(input.cargo)) throw new AuthError('INVALIDO', 'Cargo inválido.');
+      if (!cargosGeridosPor(user.cargo).includes(input.cargo))
+        throw new AuthError('PROIBIDO', 'Gestores cadastram só corretores e auditores.');
       const usuario = normalizeUser(input.usuario);
       if (!NEW_USER.test(usuario))
         throw new AuthError(
@@ -502,11 +529,12 @@ export function createAuthService(db: Db, config: AuthConfig) {
 
     /** Esqueceu a senha: o administrador gera outra temporária e as sessões da pessoa caem. */
     async resetPassword(user: SessionUser, id: string, ip: string) {
-      requireAdmin(user);
+      requirePermission(user, 'equipe.gerir');
       if (id === user.id) throw new AuthError('PROIBIDO', 'Para trocar a sua senha, use "Minha conta".');
       const senha = newTemporaryPassword();
       const senhaHash = await hash(senha);
       const usuario = await db.forCompany(user.empresaId, async (q) => {
+        await requireManageable(q, user, id);
         const { rows } = await q.query<{ usuario: string }>(
           `UPDATE usuarios SET senha_hash = $2, trocar_senha = true, senha_trocada_em = $3
             WHERE id = $1 RETURNING usuario::text AS usuario`,
@@ -522,8 +550,9 @@ export function createAuthService(db: Db, config: AuthConfig) {
 
     /** Perdeu o celular sem os códigos de recuperação: o administrador desliga as duas etapas. */
     async resetTwoFactor(user: SessionUser, id: string, ip: string) {
-      requireAdmin(user);
+      requirePermission(user, 'equipe.gerir');
       await db.forCompany(user.empresaId, async (q) => {
+        await requireManageable(q, user, id);
         const { rows } = await q.query(
           `UPDATE usuarios SET totp_cifrado = NULL, totp_pendente = NULL, codigos_recuperacao = '{}'
             WHERE id = $1 RETURNING id`,
@@ -535,7 +564,7 @@ export function createAuthService(db: Db, config: AuthConfig) {
     },
 
     async listUsers(user: SessionUser) {
-      requireAdmin(user);
+      requirePermission(user, 'equipe.ver');
       return db.forCompany(user.empresaId, async (q) => {
         const { rows } = await q.query<{
           id: string;
@@ -568,15 +597,10 @@ export function createAuthService(db: Db, config: AuthConfig) {
 
     /** Desativar encerra todas as sessões da pessoa na hora. */
     async setActive(user: SessionUser, id: string, ativo: boolean, ip: string) {
-      requireAdmin(user);
+      requirePermission(user, 'equipe.gerir');
       if (id === user.id && !ativo) throw new AuthError('PROIBIDO', 'Você não pode desativar a si mesmo.');
       await db.forCompany(user.empresaId, async (q) => {
-        const { rows } = await q.query<{ cargo: Cargo; ativo: boolean }>(
-          'SELECT cargo, ativo FROM usuarios WHERE id = $1',
-          [id],
-        );
-        const target = rows[0];
-        if (!target) throw new AuthError('NAO_ENCONTRADO', 'Pessoa não encontrada.');
+        const target = await requireManageable(q, user, id);
         if (!ativo && target.cargo === 'admin') {
           const { rows: admins } = await q.query<{ n: string | number }>(
             `SELECT count(*) AS n FROM usuarios WHERE cargo = 'admin' AND ativo AND id <> $1`,
@@ -593,5 +617,99 @@ export function createAuthService(db: Db, config: AuthConfig) {
         });
       });
     },
+
+    /** Muda o cargo (só administrador). Vale na hora: a sessão lê o cargo a cada pedido. */
+    async setRole(user: SessionUser, id: string, cargo: Cargo, ip: string) {
+      requirePermission(user, 'equipe.cargos');
+      if (!TEAM_ROLES.includes(cargo)) throw new AuthError('INVALIDO', 'Cargo inválido.');
+      if (id === user.id)
+        throw new AuthError('PROIBIDO', 'Peça a outro administrador para mudar o seu cargo.');
+      await db.forCompany(user.empresaId, async (q) => {
+        const { rows } = await q.query<{ cargo: Cargo; ativo: boolean }>(
+          'SELECT cargo, ativo FROM usuarios WHERE id = $1',
+          [id],
+        );
+        const target = rows[0];
+        if (!target) throw new AuthError('NAO_ENCONTRADO', 'Pessoa não encontrada.');
+        if (target.cargo === cargo) return;
+        await q.query('UPDATE usuarios SET cargo = $2 WHERE id = $1', [id, cargo]);
+        await audit(q, user.empresaId, user.id, 'pessoa.cargo_alterado', {
+          alvo: id,
+          detalhes: { de: target.cargo, para: cargo },
+          ip,
+        });
+      });
+    },
+
+    /** Registra uma ação na trilha (e-mail, CRM…). Nunca recebe conteúdo de mensagens. */
+    async record(
+      user: SessionUser,
+      acao: string,
+      extra: { alvo?: string; detalhes?: Record<string, unknown>; ip?: string } = {},
+    ) {
+      await db.forCompany(user.empresaId, (q) => audit(q, user.empresaId, user.id, acao, extra));
+    },
+
+    /** Trilha de auditoria: quem viu e fez o quê. Consultar também fica registrado. */
+    async listAudit(
+      user: SessionUser,
+      filtro: { usuarioId?: string; acao?: string; limite?: number },
+      ip: string,
+    ) {
+      requirePermission(user, 'auditoria.ver');
+      const limite = Math.min(500, Math.max(1, Math.round(filtro.limite ?? 200)));
+      return db.forCompany(user.empresaId, async (q) => {
+        const params: unknown[] = [limite];
+        const where: string[] = [];
+        if (filtro.usuarioId) {
+          params.push(filtro.usuarioId);
+          where.push(`a.usuario_id = $${params.length}`);
+        }
+        if (filtro.acao) {
+          // Começa com o texto pedido; % e _ valem como letras, não como curinga.
+          params.push(`${filtro.acao.replace(/[\\%_]/g, (c) => `\\${c}`)}%`);
+          where.push(`a.acao LIKE $${params.length} ESCAPE '\\'`);
+        }
+        const { rows } = await q.query<{
+          id: string | number;
+          acao: string;
+          alvo: string | null;
+          detalhes: Record<string, unknown> | string;
+          ip: string | null;
+          criado_em: Date;
+          usuario_id: string | null;
+          nome: string | null;
+          alvo_nome: string | null;
+        }>(
+          `SELECT a.id, a.acao, a.alvo, a.detalhes, a.ip, a.criado_em, a.usuario_id, u.nome,
+                  alvo_u.nome AS alvo_nome
+             FROM auditoria a
+             LEFT JOIN usuarios u ON u.id = a.usuario_id
+             LEFT JOIN usuarios alvo_u ON alvo_u.id::text = a.alvo
+            ${where.length ? `WHERE ${where.join(' AND ')}` : ''}
+            ORDER BY a.criado_em DESC, a.id DESC
+            LIMIT $1`,
+          params,
+        );
+        await audit(q, user.empresaId, user.id, 'auditoria.consultada', {
+          detalhes: { filtro: { pessoa: !!filtro.usuarioId, acao: filtro.acao ?? null } },
+          ip,
+        });
+        return rows.map((r) => ({
+          id: String(r.id),
+          acao: r.acao,
+          quando: new Date(r.criado_em).getTime(),
+          pessoaId: r.usuario_id,
+          pessoa: r.nome,
+          alvo: r.alvo_nome ?? r.alvo,
+          detalhes:
+            typeof r.detalhes === 'string' ? (JSON.parse(r.detalhes) as Record<string, unknown>) : r.detalhes,
+          ip: r.ip,
+        }));
+      });
+    },
+
+    /** Para o cofre de contas de e-mail (mesma conexão e trilha). */
+    internals: { db, ring, audit },
   };
 }

@@ -168,7 +168,10 @@ export interface MailAccount {
   readonly imap: ServerEndpoint;
   readonly smtp: ServerEndpoint;
   readonly allowInvalidCertificate: boolean;
-  readonly secret: EncryptedSecret;
+  /** Senha cifrada neste navegador. Ausente quando a senha está no servidor (`serverId`). */
+  readonly secret?: EncryptedSecret;
+  /** PLT-08: id da conta guardada no servidor (login da equipe). A senha fica só lá. */
+  readonly serverId?: string;
   readonly signature?: AccountSignature;
   readonly createdAt: number;
   readonly updatedAt: number;

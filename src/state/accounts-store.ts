@@ -13,6 +13,13 @@ import {
   type ComposeDraft,
 } from '@/services/mail/compose';
 import { connectionFor, protocolOf } from '@/services/mail/connection';
+import {
+  localInputFromServer,
+  localInputOf,
+  serverAccountsApi,
+  serverAccountsEnabled,
+  toServerInput,
+} from '@/services/mail/server-accounts';
 import { reconcileMailboxes, syncFolder, type SyncProgress } from '@/services/mail/sync';
 import {
   accountRepository,
@@ -24,6 +31,7 @@ import {
   type MailAccountInput,
 } from '@/storage';
 import { useFoldersStore } from './folders-store';
+import { canDo, useAuthStore } from './auth-store';
 
 export interface FolderSyncState {
   readonly status: 'syncing' | 'error' | 'idle';
@@ -55,6 +63,7 @@ interface AccountsState {
   sending: boolean;
 
   loadAccounts(): Promise<void>;
+  syncServerAccounts(): Promise<void>;
   /** Testa a conexão e salva. Lança `MailApiError` com mensagem amigável se falhar. */
   saveAccount(values: AccountFormValues, id?: string): Promise<MailAccount>;
   removeAccount(id: string): Promise<void>;
@@ -115,26 +124,88 @@ export function createAccountsStore(accountsRepo: AccountRepository, foldersRepo
 
       async loadAccounts() {
         set({ accounts: await accountsRepo.listAccounts(), loaded: true });
+        if (serverAccountsEnabled()) await get().syncServerAccounts();
+      },
+
+      /**
+       * PLT-08: leva para o servidor as senhas que estavam neste navegador e traz as contas que a
+       * pessoa conectou em outro aparelho.
+       */
+      async syncServerAccounts() {
+        let moved = 0;
+        try {
+          const stored = await serverAccountsApi.mailAccounts();
+          for (const a of get().accounts) {
+            if (a.serverId || !a.secret) continue;
+            const password = await accountsRepo.readPassword(a);
+            const { id: serverId } = await serverAccountsApi.saveMailAccount(toServerInput(a, { password }));
+            await accountsRepo.saveAccount(localInputOf(a, serverId), a.id);
+            moved++;
+          }
+          const known = new Set(
+            get()
+              .accounts.map((a) => a.serverId)
+              .filter(Boolean),
+          );
+          const added: string[] = [];
+          for (const s of stored) {
+            if (known.has(s.id)) continue;
+            added.push((await accountsRepo.saveAccount(localInputFromServer(s))).id);
+          }
+          if (moved || added.length) set({ accounts: await accountsRepo.listAccounts() });
+          for (const id of added) await get().refreshMailboxes(id, { silent: true });
+          if (moved)
+            toast.success('Senhas dos e-mails protegidas no servidor', {
+              description: 'Agora elas ficam cifradas no servidor da empresa e não neste navegador.',
+            });
+        } catch {
+          /* sem servidor agora: tenta de novo na próxima abertura */
+        }
       },
 
       async saveAccount(values, id) {
         const existing = id ? get().accounts.find((a) => a.id === id) : undefined;
-        const password = values.password || (existing ? await accountsRepo.readPassword(existing) : '');
-        const connection = {
+        const onServer = serverAccountsEnabled();
+        // Senha: a digitada agora, ou a guardada neste navegador (contas de antes do PLT-08).
+        const password =
+          values.password || (existing?.secret ? await accountsRepo.readPassword(existing) : '');
+        const base = {
           email: values.email.trim(),
           protocol: values.protocol,
           imap: values.imap,
           smtp: values.smtp,
-          password,
           allowInvalidCertificate: values.allowInvalidCertificate,
         };
+        const signature = values.signature?.text.trim()
+          ? { text: values.signature.text.trim().slice(0, 1000), withLogo: values.signature.withLogo }
+          : undefined;
         let verified;
+        let serverId = existing?.serverId;
         try {
-          verified = await callMail('verify', { account: connection });
+          if (password) verified = await callMail('verify', { account: { ...base, password } });
+          if (onServer) {
+            // PLT-08: a senha vai para o servidor (cifrada lá) e este navegador fica só com o id.
+            serverId = (
+              await serverAccountsApi.saveMailAccount(
+                toServerInput(
+                  {
+                    ...base,
+                    label: values.label.trim() || base.email.split('@')[0] || 'Conta',
+                    displayName: values.displayName.trim(),
+                    signature,
+                  },
+                  { id: serverId, password: password || undefined },
+                ),
+              )
+            ).id;
+            verified ??= await callMail('verify', { account: { contaServidor: serverId } });
+          }
+          if (!verified) throw new MailApiError('BAD_REQUEST', 'Informe a senha da conta.');
         } catch (e) {
           if (e instanceof MailApiError && e.code === 'ACCESS_DENIED') set({ accessCodeRequested: true });
           throw e;
         }
+        const connection = base;
         const input: MailAccountInput = {
           label: values.label.trim() || values.email.split('@')[0] || 'Conta',
           displayName: values.displayName.trim(),
@@ -151,7 +222,7 @@ export function createAccountsStore(accountsRepo: AccountRepository, foldersRepo
                 },
               }
             : {}),
-          ...(values.password ? { password: values.password } : {}),
+          ...(onServer && serverId ? { serverId } : values.password ? { password: values.password } : {}),
         };
         const account = await accountsRepo.saveAccount(input, id);
         set((s) => ({
@@ -171,6 +242,9 @@ export function createAccountsStore(accountsRepo: AccountRepository, foldersRepo
 
       async removeAccount(id) {
         const active = folders().folders.find((f) => f.id === folders().activeFolderId);
+        const serverId = get().accounts.find((a) => a.id === id)?.serverId;
+        if (serverId && serverAccountsEnabled())
+          await serverAccountsApi.removeMailAccount(serverId).catch(() => {});
         await accountsRepo.deleteAccount(id);
         set((s) => ({ accounts: s.accounts.filter((a) => a.id !== id) }));
         if (active?.source?.accountId === id) await folders().openFolder(null);
@@ -282,6 +356,13 @@ export function createAccountsStore(accountsRepo: AccountRepository, foldersRepo
       },
 
       openComposer(draft = {}) {
+        // PLT-07: auditor só consulta. O servidor recusaria o envio; aqui só avisamos antes.
+        if (!canDo(useAuthStore.getState(), 'email.enviar')) {
+          toast.info('Seu cargo (auditor) só consulta', {
+            description: 'Para responder ou escrever, peça a um administrador para mudar o seu cargo.',
+          });
+          return;
+        }
         const fallback = get().accounts[0]?.id ?? null;
         const base = { ...emptyDraft(fallback), ...draft, accountId: draft.accountId ?? fallback };
         // PRD-10: a assinatura da conta entra antes do texto citado (dá para editar ou apagar).

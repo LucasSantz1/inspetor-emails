@@ -11,7 +11,9 @@ import { serveStatic } from './static.js';
 import { createAccessGate, type AccessGate } from '../security/access-gate.js';
 import { apiRequestProblem, clientIp } from '../security/request-guard.js';
 import { CLEAR_COOKIE, handleAuthRequest, readSessionToken } from '../auth/handlers.js';
-import type { AuthService } from '../auth/service.js';
+import { AuthError, type AuthService, type SessionUser } from '../auth/service.js';
+import { createMailAccounts } from '../auth/mail-accounts.js';
+import { MENSAGEM_SEM_PERMISSAO, PERMISSAO_DA_ROTA, pode } from '../../src/shared/permissions.js';
 
 export interface AppOptions {
   readonly http?: HttpConfig;
@@ -64,6 +66,50 @@ function errorBody(code: string, message: string) {
  * Aplicação HTTP do servidor próprio: site, API de e-mail e verificação de saúde.
  * Usa só o `node:http`, sem framework, e chama o mesmo núcleo (`handleMailRequest`) da Vercel.
  */
+/**
+ * Trilha de auditoria das ações de e-mail e CRM (PLT-07): quem viu e fez o quê. Só metadados:
+ * quantidades, pasta e provedor; nunca assunto, texto, endereços ou anexos.
+ */
+async function auditApi(
+  auth: AuthService,
+  user: SessionUser,
+  route: string,
+  body: unknown,
+  response: unknown,
+  ip: string,
+) {
+  const b = (body ?? {}) as Record<string, unknown>;
+  const data = ((response as { data?: unknown })?.data ?? {}) as Record<string, unknown>;
+  const count = (v: unknown) => (Array.isArray(v) ? v.length : 0);
+  const pasta = typeof b.mailbox === 'string' ? b.mailbox.slice(0, 200) : undefined;
+  const provedor = (b.connection as { provider?: unknown } | undefined)?.provider;
+  switch (route) {
+    case 'mail/fetch':
+      return auth.record(user, 'email.aberto', { detalhes: { pasta, mensagens: count(data.messages) }, ip });
+    case 'mail/send': {
+      const m = (b.message ?? {}) as Record<string, unknown>;
+      return auth.record(user, 'email.enviado', {
+        detalhes: { destinatarios: count(m.to) + count(m.cc) + count(m.bcc), anexos: count(m.attachments) },
+        ip,
+      });
+    }
+    case 'mail/action':
+      return auth.record(user, 'email.organizado', {
+        detalhes: { acao: b.action, pasta, mensagens: count(b.uids) },
+        ip,
+      });
+    case 'crm/contacts':
+      return auth.record(user, 'crm.cliente_consultado', {
+        detalhes: { provedor, encontrados: count(data.contacts) },
+        ip,
+      });
+    case 'crm/lead':
+      return auth.record(user, 'crm.cliente_cadastrado', { detalhes: { provedor }, ip });
+    case 'crm/imobibrasil-token':
+      return auth.record(user, 'crm.token_gerado', { detalhes: { provedor: 'imobibrasil' }, ip });
+  }
+}
+
 export function createRequestHandler(options: AppOptions = {}): Handler {
   const http = options.http ?? readHttpConfig();
   const mail = options.mail ?? readConfig();
@@ -72,6 +118,7 @@ export function createRequestHandler(options: AppOptions = {}): Handler {
   const gate =
     options.accessGate ?? createAccessGate({ accessCode: mail.accessCode, required: mail.requireAccessCode });
   const security = (event: string, ip: string, path: string) => options.securityLog?.({ event, ip, path });
+  const contas = options.auth ? createMailAccounts(options.auth) : undefined;
   const startedAt = Date.now();
 
   async function route(req: IncomingMessage, res: ServerResponse, pathname: string) {
@@ -117,6 +164,7 @@ export function createRequestHandler(options: AppOptions = {}): Handler {
         ip,
         setupCode: mail.accessCode,
         sessionMaxSeconds: options.sessionMaxSeconds ?? 7 * 24 * 3600,
+        contas,
       });
       if (result.cookie) res.setHeader('Set-Cookie', result.cookie);
       if (result.retryAfter) res.setHeader('Retry-After', String(result.retryAfter));
@@ -144,10 +192,12 @@ export function createRequestHandler(options: AppOptions = {}): Handler {
       }
       const header = req.headers['x-access-code'];
       const code = Array.isArray(header) ? header[0] : header;
+      const op = pathname.slice(`/api/${area}/`.length);
       let config = mail;
+      let user: SessionUser | null = null;
       if (options.auth) {
         // Login da equipe: vale a sessão (cookie), não o código de acesso.
-        const user = await options.auth.session(readSessionToken(req));
+        user = await options.auth.session(readSessionToken(req));
         if (!user) {
           req.resume();
           res.setHeader('Set-Cookie', CLEAR_COOKIE);
@@ -156,6 +206,13 @@ export function createRequestHandler(options: AppOptions = {}): Handler {
         if (user.trocarSenha) {
           req.resume();
           return json(res, 403, errorBody('TROCAR_SENHA', 'Crie a sua senha antes de continuar.'));
+        }
+        // PLT-07: o cargo decide o que cada pessoa pode fazer, aqui no servidor.
+        const permissao = PERMISSAO_DA_ROTA[`${area}/${op}`];
+        if (permissao && !pode(user.cargo, permissao)) {
+          req.resume();
+          await options.auth.record(user, 'acesso.negado', { detalhes: { rota: `${area}/${op}` }, ip });
+          return json(res, 403, errorBody('PROIBIDO', MENSAGEM_SEM_PERMISSAO[permissao]));
         }
         config = { ...mail, accessCode: null, requireAccessCode: false };
       } else if (method === 'POST') {
@@ -167,12 +224,26 @@ export function createRequestHandler(options: AppOptions = {}): Handler {
           return json(res, decision.status, errorBody(decision.code, decision.message));
         }
       }
-      const op = pathname.slice(`/api/${area}/`.length);
-      const body = method === 'POST' ? await readJsonBody(req, http.maxBodyBytes) : undefined;
+      let body = method === 'POST' ? await readJsonBody(req, http.maxBodyBytes) : undefined;
+      if (area === 'mail' && user && contas) {
+        // PLT-08: conta guardada no servidor. A conexão inteira (servidor, usuário e senha) vem do
+        // cofre; do pedido só se aproveita o id. Ninguém aponta a senha guardada para outro lugar.
+        const ref = (body as { account?: { contaServidor?: unknown } } | undefined)?.account?.contaServidor;
+        if (typeof ref === 'string') {
+          try {
+            body = { ...(body as object), account: await contas.connection(user, ref) };
+          } catch (e) {
+            if (e instanceof AuthError) return json(res, 404, errorBody('NOT_FOUND', e.message));
+            throw e;
+          }
+        }
+      }
       const result =
         area === 'mail'
           ? await handleMailRequest(op, method, body, code, config)
           : await handleCrmRequest(op, method, body, code, config);
+      if (user && options.auth && result.status === 200)
+        await auditApi(options.auth, user, `${area}/${op}`, body, result.body, ip).catch(() => {});
       return json(res, result.status, result.body);
     }
 

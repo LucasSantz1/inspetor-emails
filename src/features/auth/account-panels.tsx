@@ -13,6 +13,7 @@ import {
   ShieldCheckIcon,
   ShieldOffIcon,
   UserCheckIcon,
+  UserCogIcon,
   UserPlusIcon,
   UserXIcon,
 } from 'lucide-react';
@@ -24,6 +25,7 @@ import {
   DropdownMenu,
   DropdownMenuContent,
   DropdownMenuItem,
+  DropdownMenuLabel,
   DropdownMenuSeparator,
   DropdownMenuTrigger,
 } from '@/components/ui/dropdown-menu';
@@ -39,14 +41,10 @@ import {
   type TemporaryAccess,
 } from '@/services/auth/auth-api';
 import { passwordProblem } from '@/shared/password-policy';
+import { CARGOS, CARGO_DESCRICAO, CARGO_LABEL, cargosGeridosPor, pode } from '@/shared/permissions';
 import { useAuthStore } from '@/state/auth-store';
 
-const CARGO: Record<Cargo, string> = {
-  admin: 'Administrador',
-  gestor: 'Gestor',
-  corretor: 'Corretor',
-  auditor: 'Auditor',
-};
+const CARGO = CARGO_LABEL;
 const fmt = (t: number) => new Date(t).toLocaleString('pt-BR', { dateStyle: 'short', timeStyle: 'short' });
 const describe = (e: unknown) => (e instanceof AuthApiError ? e.message : 'Não foi possível completar.');
 
@@ -335,7 +333,14 @@ function AccessCard({ nome, access, onClose }: { nome: string; access: Temporary
   );
 }
 
-function AddPerson({ onAdded }: { onAdded(nome: string, access: TemporaryAccess): void }) {
+function AddPerson({
+  onAdded,
+  cargos,
+}: {
+  onAdded(nome: string, access: TemporaryAccess): void;
+  /** Cargos que quem está cadastrando pode dar (gestor: corretor e auditor). */
+  cargos: readonly Cargo[];
+}) {
   const [nome, setNome] = useState('');
   const [usuario, setUsuario] = useState('');
   const [edited, setEdited] = useState(false);
@@ -396,10 +401,14 @@ function AddPerson({ onAdded }: { onAdded(nome: string, access: TemporaryAccess)
             <SelectValue />
           </SelectTrigger>
           <SelectContent>
-            <SelectItem value="corretor">Corretor</SelectItem>
-            <SelectItem value="admin">Administrador</SelectItem>
+            {cargos.map((c) => (
+              <SelectItem key={c} value={c}>
+                {CARGO[c]}
+              </SelectItem>
+            ))}
           </SelectContent>
         </Select>
+        <p className="text-muted-foreground max-w-56 text-xs">{CARGO_DESCRICAO[cargo]}</p>
       </div>
       <Button type="submit" disabled={busy || !nome.trim() || usuario.trim().length < 3}>
         {busy ? <Loader2Icon className="animate-spin" /> : <UserPlusIcon />} Adicionar
@@ -444,11 +453,14 @@ export function TeamPanel() {
     }
   };
 
-  if (!me || me.cargo !== 'admin') return null;
+  if (!me || !pode(me.cargo, 'equipe.ver')) return null;
+  const geridos = cargosGeridosPor(me.cargo);
+  const mudaCargos = pode(me.cargo, 'equipe.cargos');
   return (
     <div className="space-y-6">
       <Section title="Adicionar pessoa">
         <AddPerson
+          cargos={geridos}
           onAdded={(nome, access) => {
             setShown({ nome, access });
             void load();
@@ -475,7 +487,7 @@ export function TeamPanel() {
                     <span className="font-mono">{m.usuario}</span> · {CARGO[m.cargo]} · {status(m)}
                   </p>
                 </div>
-                {m.id !== me.id && (
+                {m.id !== me.id && geridos.includes(m.cargo) && (
                   <DropdownMenu>
                     <DropdownMenuTrigger asChild>
                       <Button variant="ghost" size="icon-sm" aria-label={`Ações para ${m.nome}`}>
@@ -506,6 +518,27 @@ export function TeamPanel() {
                         >
                           <ShieldOffIcon /> Desligar duas etapas (perdeu o celular)
                         </DropdownMenuItem>
+                      )}
+                      {m.ativo && mudaCargos && (
+                        <>
+                          <DropdownMenuSeparator />
+                          <DropdownMenuLabel className="text-muted-foreground text-xs font-normal">
+                            Mudar cargo
+                          </DropdownMenuLabel>
+                          {CARGOS.filter((c) => c !== m.cargo).map((c) => (
+                            <DropdownMenuItem
+                              key={c}
+                              onSelect={() =>
+                                void act(
+                                  () => authApi.setRole(m.id, c),
+                                  `${m.nome} agora é ${CARGO[c].toLowerCase()}.`,
+                                )
+                              }
+                            >
+                              <UserCogIcon /> {CARGO[c]}
+                            </DropdownMenuItem>
+                          ))}
+                        </>
                       )}
                       {m.ativo && <DropdownMenuSeparator />}
                       <DropdownMenuItem

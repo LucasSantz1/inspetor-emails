@@ -9,7 +9,9 @@
 import type { IncomingMessage } from 'node:http';
 import { z, ZodError } from 'zod';
 import { sameSecret } from '../security/access-gate.js';
-import { AuthError, TEAM_ROLES, type AuthService, type SessionUser } from './service.js';
+import { permissoesDe } from '../../src/shared/permissions.js';
+import { mailAccountInputSchema, type MailAccounts } from './mail-accounts.js';
+import { AuthError, TEAM_ROLES, type AuthService, type Cargo, type SessionUser } from './service.js';
 
 export const SESSION_COOKIE = '__Host-inspetor_sessao';
 
@@ -61,6 +63,19 @@ const schemas = {
   'equipe-senha': id,
   'equipe-2fa': id,
   'equipe-ativo': z.object({ id: z.string().uuid(), ativo: z.boolean() }),
+  'equipe-cargo': z.object({ id: z.string().uuid(), cargo: z.enum(TEAM_ROLES as [string, ...string[]]) }),
+  auditoria: z.object({
+    usuarioId: z.string().uuid().optional(),
+    acao: z
+      .string()
+      .trim()
+      .max(60)
+      .regex(/^[a-z_.]*$/)
+      .optional(),
+    limite: z.number().int().min(1).max(500).optional(),
+  }),
+  'conta-email-salvar': mailAccountInputSchema,
+  'conta-email-remover': id,
 } as const;
 
 const publicUser = (u: SessionUser) => ({
@@ -72,6 +87,8 @@ const publicUser = (u: SessionUser) => ({
   empresa: u.empresaNome,
   segundoFator: u.segundoFator,
   trocarSenha: u.trocarSenha,
+  /** O que a tela pode mostrar; quem decide é o servidor, em cada pedido. */
+  permissoes: permissoesDe(u.cargo),
 });
 
 const ok = (data: unknown, extra: Partial<AuthResult> = {}): AuthResult => ({
@@ -111,6 +128,13 @@ export interface AuthRequest {
   /** Código de acesso da instalação (APP_ACCESS_CODE): exigido para criar o primeiro administrador. */
   readonly setupCode: string | null;
   readonly sessionMaxSeconds: number;
+  /** Contas de e-mail guardadas no servidor (PLT-08). */
+  readonly contas?: MailAccounts;
+}
+
+function contasOf(req: AuthRequest): MailAccounts {
+  if (!req.contas) throw new AuthError('NAO_ENCONTRADO', 'Contas no servidor indisponíveis.');
+  return req.contas;
 }
 
 export async function handleAuthRequest(auth: AuthService, req: AuthRequest): Promise<AuthResult> {
@@ -194,6 +218,20 @@ export async function handleAuthRequest(auth: AuthService, req: AuthRequest): Pr
         await auth.setActive(user, id, ativo, ip);
         return ok({ ativo });
       }
+      case 'equipe-cargo': {
+        const { id, cargo } = schemas['equipe-cargo'].parse(body);
+        await auth.setRole(user, id, cargo as Cargo, ip);
+        return ok({ cargo });
+      }
+      case 'auditoria':
+        return ok(await auth.listAudit(user, schemas.auditoria.parse(body ?? {}), ip));
+      case 'contas-email':
+        return ok(await contasOf(req).list(user));
+      case 'conta-email-salvar':
+        return ok(await contasOf(req).save(user, schemas['conta-email-salvar'].parse(body), ip));
+      case 'conta-email-remover':
+        await contasOf(req).remove(user, schemas['conta-email-remover'].parse(body).id, ip);
+        return ok({ removida: true });
       default:
         return fail(404, 'NOT_FOUND', 'Operação de login desconhecida.');
     }

@@ -40,9 +40,51 @@ Em **Configurações → Equipe** (engrenagem, embaixo à esquerda):
 | Não se sabe quem fez o quê                    | Trilha de auditoria: entradas, erros de senha, cadastros, desativações |
 | —                                             | A sessão termina após 8 horas sem uso e, no máximo, depois de 7 dias   |
 
-Os e-mails, as contas e as análises continuam no navegador de cada pessoa (com o cofre, cifrados)
-até as próximas histórias da R1 (senhas no servidor e tempo real, PLT-08 e PLT-09). Se outra
+Os e-mails e as análises continuam no navegador de cada pessoa (com o cofre, cifrados); as contas
+de e-mail e as senhas ficam no servidor (veja abaixo). O tempo real (PLT-09) é o próximo passo. Se outra
 pessoa entrar no mesmo navegador, o app pede para apagar os dados da anterior antes de seguir.
+
+## Cargos
+
+Cada pessoa tem um cargo. O servidor confere o cargo em cada pedido; a tela só esconde o que a
+pessoa não pode usar.
+
+| Cargo         | Para quem                   | O que pode                                                                   |
+| ------------- | --------------------------- | ---------------------------------------------------------------------------- |
+| Administrador | dono, TI                    | Tudo, inclusive mudar cargos                                                 |
+| Gestor        | quem coordena a equipe      | E-mail e CRM; cadastra e cuida de corretores e auditores; vê a trilha        |
+| Corretor      | quem atende os clientes     | E-mail e CRM do dia a dia                                                    |
+| Auditor       | conferência, jurídico, LGPD | Só consulta: lê e-mails e vê a trilha; não envia, não move, não grava no CRM |
+
+Para mudar o cargo de alguém: **Configurações → Equipe →** menu **⋯** da pessoa **→ Mudar cargo**
+(só administrador). Vale na hora.
+
+## Trilha de auditoria
+
+Em **Configurações → Trilha de auditoria** (administrador, gestor e auditor): quem entrou, errou a
+senha, abriu e enviou e-mails, organizou mensagens, consultou ou cadastrou clientes no CRM,
+conectou contas, mudou cargos e tentou algo que o cargo não permite. Filtros por tipo e pessoa e
+exportação em planilha (CSV). A trilha guarda só metadados — nunca assunto, texto, endereços ou
+anexos — e não pode ser apagada pelo app. Quem consulta a trilha também fica registrado.
+
+## Senhas dos e-mails no servidor
+
+Com o login da equipe, as contas de e-mail de cada pessoa ficam no servidor e a senha é guardada
+com **cifra de envelope**: uma chave própria para cada senha, cifrada pela chave mestra
+(`APP_MASTER_KEY`), que fica fora do banco. O navegador guarda só uma referência; a senha nunca
+volta para ele. Na prática:
+
+- quem já tinha contas conectadas não precisa fazer nada: na próxima abertura, as senhas sobem
+  sozinhas e somem do navegador;
+- entrando em outro computador, as contas já aparecem;
+- para mudar o servidor ou o usuário de uma conta, é preciso digitar a senha do e-mail de novo.
+
+**Trocar a chave mestra (rotação):**
+
+1. Gere a nova: `openssl rand -base64 32`.
+2. No `.env`: a nova em `APP_MASTER_KEY` e a antiga em `APP_MASTER_KEY_ANTERIOR`.
+3. Reinicie e rode `docker compose exec app npm run chaves:rotacionar`.
+4. Confira o acesso, apague `APP_MASTER_KEY_ANTERIOR` e guarde a nova no cofre da empresa.
 
 ## Como ligar (servidor próprio com Docker)
 

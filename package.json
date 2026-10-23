@@ -1,7 +1,7 @@
 {
   "name": "inspetor-emails",
   "private": true,
-  "version": "0.18.0",
+  "version": "0.19.0",
   "description": "Cliente de e-mail web com detecção de golpes, para rodar no servidor da própria empresa (Docker) ou na Vercel.",
   "type": "module",
   "engines": {
@@ -12,6 +12,7 @@
     "build": "tsc -b && vite build",
     "build:server": "tsc -p tsconfig.server.build.json && node -e \"require('node:fs').cpSync('server/db/migrations','dist-server/server/db/migrations',{recursive:true})\"",
     "db:migrate": "node dist-server/server/db/cli.js",
+    "chaves:rotacionar": "node dist-server/server/auth/rotate-cli.js",
     "start": "node dist-server/server/standalone.js",
     "preview": "vite preview",
     "typecheck": "tsc -b --noEmit",

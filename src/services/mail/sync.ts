@@ -1,9 +1,4 @@
-import type {
-  FetchedMessage,
-  MailAccountConnection,
-  MailboxInfo,
-  RemoteMessageMeta,
-} from '@/shared/mail-api';
+import type { FetchedMessage, AccountForRequest, MailboxInfo, RemoteMessageMeta } from '@/shared/mail-api';
 import { MAIL_LIMITS } from '@/shared/mail-limits';
 import { sha256Hex } from '@/services/file-intake';
 import type { Folder, FolderRepository, NewMessageInput, StoredMessage } from '@/storage';
@@ -50,7 +45,7 @@ function base64ToBytes(b64: string): Uint8Array {
 
 /** Baixa as mensagens em lotes, respeitando o limite de tamanho por resposta. */
 async function download(
-  connection: MailAccountConnection,
+  connection: AccountForRequest,
   mailbox: string,
   uids: number[],
   options: SyncOptions,
@@ -77,7 +72,7 @@ async function download(
  */
 export async function syncFolder(
   folder: Folder,
-  connection: MailAccountConnection,
+  connection: AccountForRequest,
   options: SyncOptions,
 ): Promise<SyncResult> {
   const source = folder.source;

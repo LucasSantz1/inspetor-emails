@@ -47,6 +47,7 @@ export function EmailAccountsPanel() {
                 <p className="truncate font-medium">{a.label}</p>
                 <p className="text-muted-foreground truncate text-xs">
                   {a.email} · {a.signature?.text.trim() ? 'com assinatura' : 'sem assinatura'}
+                  {a.serverId ? ' · senha cifrada no servidor' : ''}
                 </p>
               </div>
               <div className="flex gap-1">

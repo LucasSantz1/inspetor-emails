@@ -1,8 +1,13 @@
-import type { IncomingProtocol, MailAccountConnection } from '@/shared/mail-api';
+import type { AccountForRequest, IncomingProtocol } from '@/shared/mail-api';
 import { accountRepository, type MailAccount } from '@/storage';
 
-/** Monta os dados de conexão (com a senha decifrada) só no momento da chamada. */
-export async function connectionFor(account: MailAccount): Promise<MailAccountConnection> {
+/**
+ * Monta os dados de conexão só no momento da chamada. Conta guardada no servidor (login da
+ * equipe): vai só o id e a senha nunca passa pelo navegador. Senão, a senha é decifrada do cofre
+ * deste navegador.
+ */
+export async function connectionFor(account: MailAccount): Promise<AccountForRequest> {
+  if (account.serverId) return { contaServidor: account.serverId };
   return {
     email: account.email,
     protocol: protocolOf(account),

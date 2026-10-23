@@ -61,6 +61,7 @@ describe('configurações num lugar só', () => {
       'Aparência',
       'Integrações',
       'Segurança',
+      'Trilha de auditoria',
       'Sobre',
     ]);
     expect(heading()).toBe('Minha conta');
@@ -80,6 +81,20 @@ describe('configurações num lugar só', () => {
     await act(async () => useSettingsStore.getState().openSettings());
     expect(navLabels()).not.toContain('Minha conta');
     expect(heading()).toBe('Contas de e-mail');
+  });
+
+  it('cada cargo vê só as seções que pode usar (PLT-07)', async () => {
+    await act(async () => root.render(<SettingsDialog />));
+    const seen = async (cargo: AuthUser['cargo']) => {
+      useAuthStore.setState({ mode: 'login', user: { ...USER, cargo } });
+      await act(async () => useSettingsStore.getState().openSettings());
+      const labels = navLabels();
+      await act(async () => useSettingsStore.getState().closeSettings());
+      return { equipe: labels.includes('Equipe'), trilha: labels.includes('Trilha de auditoria') };
+    };
+    expect(await seen('gestor')).toEqual({ equipe: true, trilha: true });
+    expect(await seen('corretor')).toEqual({ equipe: false, trilha: false });
+    expect(await seen('auditor')).toEqual({ equipe: false, trilha: true });
   });
 
   it('os atalhos de outras telas abrem a seção certa', async () => {

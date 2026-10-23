@@ -112,6 +112,20 @@ export type MailRequest<Op extends MailOperation> = z.input<(typeof requestSchem
 export type ServerEndpoint = z.infer<typeof serverEndpointSchema>;
 export type IncomingProtocol = z.infer<typeof incomingProtocolSchema>;
 export type MailAccountConnection = z.input<typeof mailAccountConnectionSchema>;
+
+/**
+ * Conta guardada no servidor (PLT-08, login da equipe): o navegador manda só o id e o servidor
+ * monta a conexão com o servidor, o usuário e a senha guardados.
+ */
+export interface ServerAccountRef {
+  readonly contaServidor: string;
+}
+export type AccountForRequest = MailAccountConnection | ServerAccountRef;
+type WithAccount<T> = T extends { account: unknown }
+  ? Omit<T, 'account'> & { account: AccountForRequest }
+  : T;
+/** Pedido do navegador: a conta pode ir completa (sem login da equipe) ou só pelo id. */
+export type ClientMailRequest<Op extends MailOperation> = WithAccount<MailRequest<Op>>;
 export type MailAction = MailRequest<'action'>['action'];
 export type OutgoingMessage = MailRequest<'send'>['message'];
 

@@ -12,6 +12,7 @@ import {
   MailIcon,
   PaletteIcon,
   PlugIcon,
+  ScrollTextIcon,
   ShieldCheckIcon,
   UsersIcon,
   type LucideIcon,
@@ -25,7 +26,8 @@ import { useSecurityAlerts } from '@/features/security/use-security-checks';
 import { AppearancePanel } from '@/features/theme/appearance-panel';
 import { cn } from '@/lib/utils';
 import { useAppearanceStore } from '@/state/appearance-store';
-import { useAuthStore } from '@/state/auth-store';
+import { useAuthStore, useCan } from '@/state/auth-store';
+import { AuditPanel } from '@/features/auth/audit-panel';
 import { useIntegrationsStore } from '@/state/integrations-store';
 import { useSecurityStore } from '@/state/security-store';
 import { useSettingsStore, type SettingsSection } from '@/state/settings-store';
@@ -91,6 +93,14 @@ const SECTIONS: readonly SectionInfo[] = [
     panel: () => <SecurityPanel />,
   },
   {
+    id: 'auditoria',
+    group: 'Proteção',
+    label: 'Trilha de auditoria',
+    description: 'Quem entrou, abriu, enviou e mudou o quê. Só metadados: nunca o conteúdo dos e-mails.',
+    icon: ScrollTextIcon,
+    panel: () => <AuditPanel />,
+  },
+  {
     id: 'sobre',
     group: 'App',
     label: 'Sobre',
@@ -101,12 +111,16 @@ const SECTIONS: readonly SectionInfo[] = [
 ];
 
 /** Seções que esta pessoa vê (Minha conta só com login; Equipe só para administrador). */
+/** Seções que esta pessoa vê, pelo cargo (PLT-07). Sem login da equipe, não há conta, equipe nem trilha. */
 function useAvailableSections(): readonly SectionInfo[] {
   const mode = useAuthStore((s) => s.mode);
   const user = useAuthStore((s) => s.user);
+  const verEquipe = useCan('equipe.ver');
+  const verTrilha = useCan('auditoria.ver');
   return SECTIONS.filter((s) => {
     if (s.id === 'conta') return mode === 'login' && !!user;
-    if (s.id === 'equipe') return mode === 'login' && user?.cargo === 'admin';
+    if (s.id === 'equipe') return mode === 'login' && verEquipe;
+    if (s.id === 'auditoria') return mode === 'login' && verTrilha;
     return true;
   });
 }

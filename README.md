@@ -71,6 +71,10 @@ português.
 - O administrador **cadastra** cada pessoa (o app gera uma senha temporária, trocada no primeiro
   acesso), **gera nova senha** para quem esqueceu e **desativa** quem sai: o acesso cai na hora.
   Trilha de auditoria de entradas, cadastros e desativações.
+- **Cargos** (administrador, gestor, corretor, auditor) conferidos no servidor e **trilha de
+  auditoria** com tela: quem abriu, enviou e mudou o quê, sem guardar conteúdo.
+- **Senhas dos e-mails cifradas no servidor** (cifra de envelope, chave mestra fora do banco), com
+  rotação da chave; as contas acompanham a pessoa em qualquer computador.
 - Liga com o PostgreSQL da empresa (`docker compose --profile equipe up -d`); sem banco, vale o
   código de acesso da equipe.
 - **Assinatura por conta** com a logo da empresa embutida na mensagem (nunca link externo) e

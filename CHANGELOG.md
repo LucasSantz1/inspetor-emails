@@ -8,6 +8,34 @@ sem aviso.
 
 Próximos passos na [ROADMAP.md](ROADMAP.md) (R0 · Uso em casa).
 
+## [0.19.0] · 2026-10-23
+
+Sprint 6 da R1: PLT-07 e PLT-08.
+
+### Adicionado
+
+- **Cargos com permissões (PLT-07):** administrador, gestor, corretor e auditor. O servidor confere
+  o cargo em cada pedido (e-mail, CRM, equipe, trilha). Gestor cadastra e cuida de corretores e
+  auditores; auditor só consulta (não envia, não move, não grava no CRM). O administrador muda o
+  cargo pelo menu **⋯** da pessoa em Equipe; vale na hora. A tela mostra só o que o cargo permite.
+- **Trilha de auditoria:** nova seção em Configurações (administrador, gestor e auditor) com quem
+  entrou, abriu e enviou e-mails, organizou mensagens, consultou ou cadastrou clientes no CRM,
+  conectou contas, mudou cargos e tentou algo sem permissão. Filtros por tipo e pessoa, planilha
+  (CSV). Só metadados; consultar a trilha também fica registrado.
+- **Senhas dos e-mails no servidor (PLT-08):** com o login da equipe, as contas de e-mail ficam no
+  servidor, com a senha em cifra de envelope (chave própria por senha + chave mestra fora do banco).
+  O navegador guarda só a referência. Contas antigas sobem sozinhas na próxima abertura; em outro
+  computador, as contas já aparecem.
+- **Rotação da chave mestra:** `APP_MASTER_KEY_ANTERIOR` + `npm run chaves:rotacionar`.
+- Migração `0003_cargos_e_cofre` e [ADR-0013](docs/adr/0013-cargos-e-cofre-no-servidor.md).
+
+### Segurança
+
+- O pedido de e-mail manda só o id da conta; servidor, usuário e senha vêm do banco. Mudar o
+  servidor ou o usuário de uma conta exige digitar a senha de novo.
+- A senha nunca volta ao navegador; o contexto da cifra amarra cada senha à conta e à dona.
+- Tentativas de usar algo que o cargo não permite são recusadas (403) e registradas.
+
 ## [0.18.0] · 2026-10-23
 
 ### Adicionado

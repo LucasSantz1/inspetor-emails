@@ -99,3 +99,119 @@ export function newTemporaryPassword(): string {
   }
   return out;
 }
+
+/* ---------- chaveiro e cifra de envelope (PLT-08) ---------- */
+
+/**
+ * Chave mestra atual e as anteriores (rotação). A mestra fica fora do banco (`APP_MASTER_KEY`); as
+ * anteriores só servem para abrir o que ainda não foi recifrado (`APP_MASTER_KEY_ANTERIOR`).
+ */
+export interface Keyring {
+  readonly current: Buffer;
+  readonly previous: readonly Buffer[];
+}
+
+export const singleKeyring = (key: Buffer): Keyring => ({ current: key, previous: [] });
+
+/** Identificador público da chave (não revela a chave): vai junto do dado cifrado. */
+export function keyId(key: Buffer): string {
+  return createHash('sha256').update('inspetor-chave-mestra|').update(key).digest('hex').slice(0, 16);
+}
+
+function sealBytes(key: Buffer, plaintext: Buffer, context: string): Buffer {
+  const iv = randomBytes(12);
+  const cipher = createCipheriv('aes-256-gcm', key, iv);
+  cipher.setAAD(Buffer.from(context, 'utf8'));
+  const data = Buffer.concat([cipher.update(plaintext), cipher.final()]);
+  return Buffer.concat([iv, cipher.getAuthTag(), data]);
+}
+
+function openBytes(key: Buffer, sealed: Buffer, context: string): Buffer {
+  const decipher = createDecipheriv('aes-256-gcm', key, sealed.subarray(0, 12));
+  decipher.setAAD(Buffer.from(context, 'utf8'));
+  decipher.setAuthTag(sealed.subarray(12, 28));
+  return Buffer.concat([decipher.update(sealed.subarray(28)), decipher.final()]);
+}
+
+export class MissingKeyError extends Error {
+  constructor() {
+    super(
+      'A chave mestra que cifrou este dado não está configurada (APP_MASTER_KEY / APP_MASTER_KEY_ANTERIOR).',
+    );
+    this.name = 'MissingKeyError';
+  }
+}
+
+/** Segredo cifrado em envelope: o dado com uma chave própria, e essa chave com a mestra. */
+export interface Envelope {
+  /** iv + tag + dado, cifrado com a chave de dados (aleatória, uma por segredo). */
+  readonly ciphertext: Buffer;
+  /** A chave de dados, cifrada com a chave mestra. */
+  readonly wrappedKey: Buffer;
+  /** Qual chave mestra cifrou a chave de dados (`keyId`). */
+  readonly keyId: string;
+}
+
+export function sealEnvelope(ring: Keyring, plaintext: string, context: string): Envelope {
+  const dek = randomBytes(32);
+  try {
+    return {
+      ciphertext: sealBytes(dek, Buffer.from(plaintext, 'utf8'), context),
+      wrappedKey: sealBytes(ring.current, dek, `chave-de-dados|${context}`),
+      keyId: keyId(ring.current),
+    };
+  } finally {
+    dek.fill(0);
+  }
+}
+
+function kekFor(ring: Keyring, id: string): Buffer {
+  const key = [ring.current, ...ring.previous].find((k) => keyId(k) === id);
+  if (!key) throw new MissingKeyError();
+  return key;
+}
+
+export function openEnvelope(ring: Keyring, env: Envelope, context: string): string {
+  const dek = openBytes(kekFor(ring, env.keyId), env.wrappedKey, `chave-de-dados|${context}`);
+  try {
+    return openBytes(dek, env.ciphertext, context).toString('utf8');
+  } finally {
+    dek.fill(0);
+  }
+}
+
+/** Rotação: recifra só a chave de dados com a mestra atual; o dado em si não muda. */
+export function rewrapEnvelope(ring: Keyring, env: Envelope, context: string): Envelope {
+  if (env.keyId === keyId(ring.current)) return env;
+  const dek = openBytes(kekFor(ring, env.keyId), env.wrappedKey, `chave-de-dados|${context}`);
+  try {
+    return {
+      ...env,
+      wrappedKey: sealBytes(ring.current, dek, `chave-de-dados|${context}`),
+      keyId: keyId(ring.current),
+    };
+  } finally {
+    dek.fill(0);
+  }
+}
+
+/** Abre um segredo selado direto com a mestra (segundo fator), tentando a atual e as anteriores. */
+export function openWithRing(ring: Keyring, sealed: Buffer, context: string): string {
+  let last: unknown;
+  for (const key of [ring.current, ...ring.previous]) {
+    try {
+      return openWithKey(key, sealed, context);
+    } catch (e) {
+      last = e;
+    }
+  }
+  throw last instanceof Error ? last : new MissingKeyError();
+}
+
+/** `APP_MASTER_KEY_ANTERIOR`: uma ou mais chaves antigas (base64), separadas por vírgula. */
+export function parseKeyList(value: string | undefined): Buffer[] {
+  return (value ?? '')
+    .split(',')
+    .map((v) => parseMasterKey(v))
+    .filter((k): k is Buffer => !!k);
+}

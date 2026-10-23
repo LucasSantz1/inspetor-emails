@@ -52,6 +52,26 @@ export function securityChecks(input: CheckInput): SecurityCheck[] {
     });
   }
 
+  // PLT-08: com o login da equipe, a senha do e-mail fica cifrada no servidor, não no navegador.
+  if (input.login && accounts.length) {
+    const local = accounts.filter((a) => !a.serverId);
+    checks.push(
+      local.length
+        ? {
+            id: 'senhas-email',
+            level: 'info',
+            title: 'Senhas de e-mail ainda neste navegador',
+            detail: `${local.map((a) => a.email).join(', ')}: elas vão para o servidor (cifradas) na próxima abertura do app.`,
+          }
+        : {
+            id: 'senhas-email',
+            level: 'ok',
+            title: 'Senhas dos e-mails cifradas no servidor',
+            detail: 'Ficam no servidor da empresa com cifra de envelope; o navegador guarda só a referência.',
+          },
+    );
+  }
+
   const invalidCert = accounts.filter((a) => a.allowInvalidCertificate);
   checks.push(
     invalidCert.length
