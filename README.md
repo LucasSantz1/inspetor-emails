@@ -18,6 +18,8 @@ português.
   cada 3 minutos com a pasta aberta e reflete o que mudou em outros programas (lidas, movidas, apagadas).
 - Ações no servidor: marcar como lida/não lida, **mover para Spam**, "não é spam", Lixeira, excluir.
 - **"Mover N golpes para Spam"** com um clique, a partir da classificação.
+- **Pastas como no Thunderbird:** criar pastas e subpastas no servidor, renomear, apagar, **Arquivar** e
+  **Mover para…**; toda conta IMAP tem Spam e Arquivo.
 - Escrever, responder, responder a todos e encaminhar, com anexos (até 3 MB) e cópia salva em "Enviados".
 - Aviso ao responder uma mensagem classificada como golpe.
 

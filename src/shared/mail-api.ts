@@ -41,6 +41,18 @@ export const mailAccountConnectionSchema = z.object({
 
 const mailboxPath = z.string().min(1).max(1000);
 const uidList = z.array(z.number().int().positive()).min(1).max(500);
+/**
+ * Nome de uma pasta nova: sem os separadores de caminho (`/`, `.`), sem curingas do IMAP (`*`, `%`)
+ * e sem caracteres de controle. Acentos podem (o servidor recebe em UTF-7 modificado).
+ */
+export const folderName = z
+  .string()
+  .trim()
+  .min(1, 'Dê um nome à pasta.')
+  .max(100, 'Nome longo demais (até 100 caracteres).')
+  // eslint-disable-next-line no-control-regex -- recusar caracteres de controle é o objetivo
+  .refine((v) => !/[/\\.*%"\u0000-\u001f\u007f]/.test(v), 'O nome não pode ter / \\ . * % nem aspas.')
+  .refine((v) => v.toUpperCase() !== 'INBOX', 'Esse nome é reservado.');
 
 export const requestSchemas = {
   verify: z.object({ account: mailAccountConnectionSchema }),
@@ -51,8 +63,17 @@ export const requestSchemas = {
     account: mailAccountConnectionSchema,
     mailbox: mailboxPath,
     uids: uidList,
-    action: z.enum(['seen', 'unseen', 'junk', 'trash', 'move', 'delete']),
+    action: z.enum(['seen', 'unseen', 'junk', 'trash', 'archive', 'move', 'delete']),
     destination: mailboxPath.optional(),
+  }),
+  /** Pastas no servidor (como no Thunderbird): criar, renomear e apagar. */
+  folder: z.object({
+    account: mailAccountConnectionSchema,
+    folder: z.discriminatedUnion('do', [
+      z.object({ do: z.literal('create'), name: folderName, parent: mailboxPath.optional() }),
+      z.object({ do: z.literal('rename'), path: mailboxPath, name: folderName }),
+      z.object({ do: z.literal('delete'), path: mailboxPath }),
+    ]),
   }),
   send: z.object({
     account: mailAccountConnectionSchema,
@@ -171,6 +192,8 @@ export interface MailResponses {
   };
   fetch: { messages: FetchedMessage[]; remaining: number[] };
   action: { done: number; movedTo: string | null };
+  /** Pasta criada, renomeada ou apagada; volta a lista nova para a tela. */
+  folder: { path: string | null; mailboxes: MailboxInfo[] };
   send: { messageId: string; savedTo: string | null };
   domainAge: { results: DomainAgeResult[] };
 }

@@ -90,6 +90,7 @@ export const PERMISSAO_DA_ROTA: Record<string, Permissao> = {
   'mail/sync': 'email.ler',
   'mail/fetch': 'email.ler',
   'mail/action': 'email.organizar',
+  'mail/folder': 'email.organizar',
   'mail/send': 'email.enviar',
   'mail/domainAge': 'email.ler',
   'crm/test': 'crm.consultar',

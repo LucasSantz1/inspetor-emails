@@ -2,6 +2,7 @@ import { useMemo, useState } from 'react';
 import { toast } from 'sonner';
 import {
   ChevronDownIcon,
+  FolderPlusIcon,
   MoreHorizontalIcon,
   PencilIcon,
   PlusIcon,
@@ -31,37 +32,51 @@ import { sortMailboxes } from '@/services/mail/mailbox-names';
 import { useAccountsStore } from '@/state/accounts-store';
 import { useFoldersStore } from '@/state/folders-store';
 import type { Folder, MailAccount } from '@/storage';
+import { protocolOf } from '@/services/mail/connection';
+import { useCan } from '@/state/auth-store';
 import { useAccountDialog } from './account-dialog-store';
+import { MailboxDialogs, type MailboxRequest } from './mailbox-dialogs';
+import { leafTitle } from './mailbox-helpers';
 import { mailboxIcon } from './mailbox-icon';
 
 function MailboxItem({
   folder,
   active,
   onOpen,
+  onRequest,
 }: {
   folder: Folder;
   active: boolean;
   onOpen(id: string): void;
+  /** Menu de pasta (criar subpasta, renomear, apagar). Ausente: sem menu (POP3, auditor). */
+  onRequest?: (
+    r: Exclude<MailboxRequest, { kind: 'create' }> | { kind: 'subfolder'; folder: Folder },
+  ) => void;
 }) {
   const Icon = mailboxIcon(folder.source?.specialUse);
+  // Subpastas aparecem recuadas embaixo da pasta de cima, como no Thunderbird.
+  const depth = folder.source?.specialUse ? 0 : Math.min(4, folder.title.split(' / ').length - 1);
+  const system = !!folder.source?.specialUse;
   const syncing = useAccountsStore((s) => s.sync[folder.id]?.status === 'syncing');
   const unseen = folder.source?.serverUnseen ?? 0;
   const showUnseen =
     unseen > 0 && folder.source?.specialUse !== 'sent' && folder.source?.specialUse !== 'trash';
   return (
-    <li>
+    <li className="group/mailbox relative" style={depth ? { paddingLeft: depth * 12 } : undefined}>
       <button
         type="button"
         onClick={() => onOpen(folder.id)}
         aria-current={active ? 'page' : undefined}
+        title={folder.title}
         className={cn(
           'focus-visible:ring-ring flex w-full flex-col gap-1 rounded-md px-2 py-1.5 text-left text-sm transition-colors outline-none focus-visible:ring-2',
           active ? 'bg-sidebar-accent font-medium' : 'hover:bg-sidebar-accent/70',
+          onRequest && 'pr-8',
         )}
       >
         <span className="flex items-center gap-2">
           <Icon className="text-muted-foreground size-4 shrink-0" />
-          <span className="min-w-0 flex-1 truncate">{folder.title}</span>
+          <span className="min-w-0 flex-1 truncate">{leafTitle(folder)}</span>
           {syncing && (
             <RefreshCwIcon className="text-muted-foreground size-3 animate-spin" aria-label="Sincronizando" />
           )}
@@ -76,6 +91,35 @@ function MailboxItem({
         </span>
         {folder.messageCount > 0 && <LevelBar counts={folder.levelCounts} className="ml-6 max-w-28" />}
       </button>
+      {onRequest && (
+        <DropdownMenu>
+          <DropdownMenuTrigger
+            className="text-muted-foreground hover:bg-background hover:text-foreground focus-visible:ring-ring absolute top-1 right-1 flex size-6 items-center justify-center rounded-md opacity-0 outline-none group-hover/mailbox:opacity-100 focus-visible:opacity-100 focus-visible:ring-2 data-[state=open]:opacity-100"
+            aria-label={`Opções da pasta ${folder.title}`}
+          >
+            <MoreHorizontalIcon className="size-3.5" />
+          </DropdownMenuTrigger>
+          <DropdownMenuContent align="start" side="right" className="w-48">
+            <DropdownMenuItem onSelect={() => onRequest({ kind: 'subfolder', folder })}>
+              <FolderPlusIcon /> Nova subpasta
+            </DropdownMenuItem>
+            {!system && (
+              <>
+                <DropdownMenuItem onSelect={() => onRequest({ kind: 'rename', folder })}>
+                  <PencilIcon /> Renomear
+                </DropdownMenuItem>
+                <DropdownMenuSeparator />
+                <DropdownMenuItem
+                  variant="destructive"
+                  onSelect={() => onRequest({ kind: 'delete', folder })}
+                >
+                  <Trash2Icon /> Apagar pasta
+                </DropdownMenuItem>
+              </>
+            )}
+          </DropdownMenuContent>
+        </DropdownMenu>
+      )}
     </li>
   );
 }
@@ -85,12 +129,17 @@ function AccountBlock({
   mailboxes,
   activeId,
   onOpen,
+  onRequest,
 }: {
   account: MailAccount;
   mailboxes: Folder[];
   activeId: string | null;
   onOpen(id: string): void;
+  onRequest(r: MailboxRequest): void;
 }) {
+  // Pastas no servidor: só IMAP (POP3 não tem) e só quem pode organizar (auditor só consulta).
+  const canOrganize = useCan('email.organizar');
+  const folders = protocolOf(account) === 'imap' && canOrganize;
   const [collapsed, setCollapsed] = useState(false);
   const [confirm, setConfirm] = useState(false);
   const { refreshMailboxes, removeAccount } = useAccountsStore();
@@ -128,6 +177,11 @@ function AccountBlock({
             <MoreHorizontalIcon className="size-4" />
           </DropdownMenuTrigger>
           <DropdownMenuContent align="start" side="right" className="w-52">
+            {folders && (
+              <DropdownMenuItem onSelect={() => onRequest({ kind: 'create', account })}>
+                <FolderPlusIcon /> Nova pasta
+              </DropdownMenuItem>
+            )}
             <DropdownMenuItem onSelect={() => void refreshMailboxes(account.id)}>
               <RefreshCwIcon /> Atualizar lista de pastas
             </DropdownMenuItem>
@@ -144,7 +198,18 @@ function AccountBlock({
       {!collapsed && (
         <ul className="border-sidebar-border mt-0.5 ml-3 space-y-0.5 border-l pl-1.5">
           {sorted.map((f) => (
-            <MailboxItem key={f.id} folder={f} active={f.id === activeId} onOpen={onOpen} />
+            <MailboxItem
+              key={f.id}
+              folder={f}
+              active={f.id === activeId}
+              onOpen={onOpen}
+              onRequest={
+                folders
+                  ? (r) =>
+                      onRequest(r.kind === 'subfolder' ? { kind: 'create', account, parent: r.folder } : r)
+                  : undefined
+              }
+            />
           ))}
         </ul>
       )}
@@ -179,9 +244,11 @@ export function AccountsSection({ onOpen }: { onOpen(id: string): void }) {
   const folders = useFoldersStore((s) => s.folders);
   const activeId = useFoldersStore((s) => s.activeFolderId);
   const showDialog = useAccountDialog((s) => s.show);
+  const [request, setRequest] = useState<MailboxRequest | null>(null);
 
   return (
     <nav aria-label="Contas de e-mail" className="space-y-2">
+      <MailboxDialogs request={request} onClose={() => setRequest(null)} />
       <div className="flex items-center justify-between px-2">
         <h2 className="text-muted-foreground text-xs font-medium">Contas de e-mail</h2>
         <button
@@ -210,6 +277,7 @@ export function AccountsSection({ onOpen }: { onOpen(id: string): void }) {
             mailboxes={folders.filter((f) => f.source?.accountId === a.id)}
             activeId={activeId}
             onOpen={onOpen}
+            onRequest={setRequest}
           />
         ))
       )}

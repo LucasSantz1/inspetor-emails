@@ -44,6 +44,8 @@ critério medido.
 - [x] Cargos com permissões no servidor e trilha de auditoria (PLT-07), senhas dos e-mails cifradas no servidor com rotação da chave (PLT-08) — Sprint 6, versão 0.19.0 ([ADR-0013](docs/adr/0013-cargos-e-cofre-no-servidor.md))
 - [x] E-mail novo na hora por IMAP IDLE (PLT-09), análise em segundo plano com fila e novas tentativas (PLT-10), CRM configurado uma vez para a empresa (INT-05), bloqueio de tentativas valendo para todas as réplicas (SEC-09) — Sprint 7, versão 0.20.0 ([ADR-0014](docs/adr/0014-tempo-real-segundo-plano-e-crm-da-empresa.md))
 
+- [x] Pastas no servidor como no Thunderbird (criar, subpastas, renomear, apagar), Spam e Arquivo padronizados, Arquivar e Mover para — pedido do PO, versão 0.21.0
+
 Próximo: Sprint 8 — caixa contato@ da equipe com notas (PRD-02, PRD-03), tema da empresa definido pelo
 administrador para todos (PLT-16) e política que exige o cofre (SEC-10).
 

@@ -33,6 +33,7 @@ const ACAO: Record<string, string> = {
   'email.aberto': 'Abriu e-mails',
   'email.enviado': 'Enviou um e-mail',
   'email.organizado': 'Organizou e-mails',
+  'email.pasta': 'Mexeu nas pastas',
   'conta_email.conectada': 'Conectou uma conta de e-mail',
   'conta_email.alterada': 'Alterou uma conta de e-mail',
   'conta_email.desconectada': 'Desconectou uma conta de e-mail',
@@ -48,6 +49,7 @@ const ACAO_ORGANIZAR: Record<string, string> = {
   unseen: 'marcou como não lido',
   junk: 'moveu para o spam',
   trash: 'moveu para a lixeira',
+  archive: 'arquivou',
   move: 'moveu de pasta',
   delete: 'excluiu',
 };
@@ -87,6 +89,12 @@ export function describeAction(e: AuditEntry): string {
       return `${base}: ${plural(n(d.mensagens), 'mensagem', 'mensagens')}${d.pasta ? ` em ${String(d.pasta)}` : ''}`;
     case 'email.enviado':
       return `${base} para ${plural(n(d.destinatarios), 'destinatário', 'destinatários')}${n(d.anexos) ? `, ${plural(n(d.anexos), 'anexo', 'anexos')}` : ''}`;
+    case 'email.pasta':
+      return (
+        { create: 'Criou uma pasta', rename: 'Renomeou uma pasta', delete: 'Apagou uma pasta' }[
+          String(d.acao)
+        ] ?? base
+      );
     case 'email.organizado':
       return `${ACAO_ORGANIZAR[String(d.acao)] ?? base}: ${plural(n(d.mensagens), 'mensagem', 'mensagens')}`;
     case 'conta_email.conectada':

@@ -8,6 +8,24 @@ sem aviso.
 
 Próximos passos na [ROADMAP.md](ROADMAP.md) (R1 · Trabalho em equipe, Sprint 8).
 
+## [0.21.0] · 2026-10-23
+
+### Adicionado
+
+- **Pastas no servidor, como no Thunderbird:** no menu **⋯** da conta, **Nova pasta**; no menu **⋯** de
+  cada pasta, **Nova subpasta**, **Renomear** e **Apagar pasta**. As pastas ficam no servidor de e-mail
+  (aparecem também no Thunderbird, no Outlook e no celular); subpastas aparecem recuadas. Apagar manda
+  as mensagens da pasta para a Lixeira; pasta com subpastas precisa ser esvaziada antes. Acentos
+  funcionam. As pastas do sistema não podem ser renomeadas nem apagadas.
+- **Spam e Arquivo em toda conta IMAP:** se o servidor não tiver, o app cria (`Junk` e `Archive`, nomes
+  que outros programas reconhecem) e mostra como **Spam** e **Arquivo**, na mesma ordem em todas as
+  contas.
+- **Arquivar** e **Mover para…** na leitura do e-mail: arquivar leva para o Arquivo da conta; "Mover
+  para" lista todas as pastas da conta, inclusive as criadas.
+- Trilha de auditoria registra quem criou, renomeou ou apagou pastas (sem o nome da pasta, que pode
+  ter nome de cliente).
+- Contas POP3 não têm pastas no servidor: o menu não aparece para elas.
+
 ## [0.20.1] · 2026-10-23
 
 Correções pedidas depois de testar a 0.20.0.

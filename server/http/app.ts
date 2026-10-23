@@ -107,6 +107,12 @@ async function auditApi(
         detalhes: { acao: b.action, pasta, mensagens: count(b.uids) },
         ip,
       });
+    case 'mail/folder':
+      // Só o que foi feito; o nome da pasta pode trazer nome de cliente e não vai para a trilha.
+      return auth.record(user, 'email.pasta', {
+        detalhes: { acao: (b.folder as { do?: unknown } | undefined)?.do },
+        ip,
+      });
     case 'crm/contacts':
       return auth.record(user, 'crm.cliente_consultado', {
         detalhes: { provedor, encontrados: count(data.contacts) },

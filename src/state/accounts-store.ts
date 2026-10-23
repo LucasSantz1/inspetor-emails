@@ -1,6 +1,6 @@
 import { toast } from 'sonner';
 import { create } from 'zustand';
-import type { IncomingProtocol, MailAction, ServerEndpoint } from '@/shared/mail-api';
+import type { ClientMailRequest, IncomingProtocol, MailAction, ServerEndpoint } from '@/shared/mail-api';
 import { signatureLogo } from '@/services/mail/signature-logo';
 import { MAIL_LIMITS } from '@/shared/mail-limits';
 import { callMail, MailApiError } from '@/services/mail/api-client';
@@ -26,6 +26,7 @@ import {
   folderRepository,
   type AccountRepository,
   type AccountSignature,
+  type Folder,
   type FolderRepository,
   type MailAccount,
   type MailAccountInput,
@@ -75,6 +76,13 @@ interface AccountsState {
     action: MailAction,
     destination?: string,
   ): Promise<boolean>;
+  /**
+   * Pastas no servidor, como no Thunderbird: criar (no nível de cima ou dentro de outra), renomear
+   * e apagar. Devolve a pasta criada/renomeada, já na lista.
+   */
+  createMailbox(accountId: string, name: string, parentFolderId?: string): Promise<Folder | null>;
+  renameMailbox(folderId: string, name: string): Promise<Folder | null>;
+  deleteMailbox(folderId: string): Promise<boolean>;
   openComposer(draft?: Partial<ComposeDraft>): void;
   updateComposer(patch: Partial<ComposeDraft>): void;
   closeComposer(): void;
@@ -87,6 +95,7 @@ const ACTION_LABEL: Record<MailAction, string> = {
   unseen: 'Marcada como não lida',
   junk: 'Movida para Spam',
   trash: 'Movida para a Lixeira',
+  archive: 'Arquivada',
   move: 'Movida',
   delete: 'Excluída',
 };
@@ -111,6 +120,29 @@ export function createAccountsStore(accountsRepo: AccountRepository, foldersRepo
         ? get().accounts.find((a) => a.id === folder.source!.accountId)
         : undefined;
       return { folder, account };
+    };
+
+    /** Pede ao servidor e atualiza a lista de pastas da conta com a resposta. */
+    const manageMailbox = async (
+      accountId: string,
+      op: ClientMailRequest<'folder'>['folder'],
+    ): Promise<Folder | null | undefined> => {
+      const account = get().accounts.find((a) => a.id === accountId);
+      if (!account) return undefined;
+      try {
+        const r = await callMail('folder', { account: await connectionFor(account), folder: op });
+        const mirrored = await reconcileMailboxes(accountId, r.mailboxes, foldersRepo);
+        await folders().loadFolders();
+        const label = { create: 'Pasta criada', rename: 'Pasta renomeada', delete: 'Pasta apagada' }[op.do];
+        toast.success(
+          label,
+          op.do === 'delete' ? { description: 'As mensagens dela foram para a Lixeira.' } : {},
+        );
+        return r.path ? (mirrored.find((f) => f.source?.path === r.path) ?? null) : null;
+      } catch (e) {
+        report(e, 'Não foi possível mudar a pasta');
+        throw e;
+      }
     };
 
     const setSync = (folderId: string, state: FolderSyncState) =>
@@ -370,6 +402,38 @@ export function createAccountsStore(accountsRepo: AccountRepository, foldersRepo
           if (optimistic) await folders().refreshActive();
           return false;
         }
+      },
+
+      async createMailbox(accountId, name, parentFolderId) {
+        const parent = parentFolderId ? folders().folders.find((f) => f.id === parentFolderId) : undefined;
+        return (
+          (await manageMailbox(accountId, {
+            do: 'create',
+            name,
+            ...(parent?.source ? { parent: parent.source.path } : {}),
+          })) ?? null
+        );
+      },
+
+      async renameMailbox(folderId, name) {
+        const { folder, account } = accountOf(folderId);
+        if (!folder?.source || !account) return null;
+        const wasActive = folders().activeFolderId === folderId;
+        const renamed =
+          (await manageMailbox(account.id, { do: 'rename', path: folder.source.path, name })) ?? null;
+        // O caminho mudou: a pasta é espelhada de novo (as mensagens vêm do servidor).
+        if (renamed && wasActive) {
+          await folders().openFolder(renamed.id);
+          void get().syncFolder(renamed.id, { silent: true });
+        }
+        return renamed;
+      },
+
+      async deleteMailbox(folderId) {
+        const { folder, account } = accountOf(folderId);
+        if (!folder?.source || !account) return false;
+        if (folders().activeFolderId === folderId) await folders().openFolder(null);
+        return (await manageMailbox(account.id, { do: 'delete', path: folder.source.path })) !== undefined;
       },
 
       openComposer(draft = {}) {

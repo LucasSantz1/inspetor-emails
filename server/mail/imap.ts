@@ -88,7 +88,7 @@ function specialUseOf(m: ListResponse): SpecialUse {
   return NAME_HINTS.find(([re]) => re.test(m.path))?.[1] ?? null;
 }
 
-export async function listMailboxes(client: ImapFlow): Promise<MailboxInfo[]> {
+async function listRaw(client: ImapFlow): Promise<MailboxInfo[]> {
   const list = await client.list({ statusQuery: { messages: true, unseen: true } });
   return list
     .filter((m) => !m.flags.has('\\Noselect') && !m.flags.has('\\NonExistent'))
@@ -102,23 +102,119 @@ export async function listMailboxes(client: ImapFlow): Promise<MailboxInfo[]> {
     }));
 }
 
+/** Pastas que toda conta IMAP tem no app, como no Thunderbird: criadas no servidor se faltarem. */
+export const STANDARD_FOLDERS = ['junk', 'archive'] as const;
+
+/**
+ * Lista as pastas e garante Spam e Arquivo. Servidor que não deixa criar (permissão, cota) segue
+ * com o que tem: a pasta é criada de novo na primeira vez que for usada.
+ */
+export async function listMailboxes(client: ImapFlow): Promise<MailboxInfo[]> {
+  let boxes = await listRaw(client);
+  const missing = STANDARD_FOLDERS.filter((use) => !boxes.some((b) => b.specialUse === use));
+  if (!missing.length) return boxes;
+  let created = false;
+  for (const use of missing) {
+    const path = pathFor(boxes, STANDARD_NAMES[use]);
+    if (
+      await client.mailboxCreate(path).then(
+        () => true,
+        () => false,
+      )
+    )
+      created = true;
+  }
+  if (created) boxes = await listRaw(client);
+  return boxes;
+}
+
+/** Nomes das pastas criadas pelo app (o servidor e outros programas reconhecem). */
+const STANDARD_NAMES = { junk: 'Junk', trash: 'Trash', sent: 'Sent', archive: 'Archive' } as const;
+
+const delimiterOf = (boxes: readonly MailboxInfo[]) => boxes.find((b) => b.delimiter)?.delimiter ?? '/';
+
+/** Caminho de uma pasta nova no nível de cima. Servidores no estilo cPanel exigem INBOX.Nome. */
+function pathFor(boxes: readonly MailboxInfo[], name: string): string {
+  const d = delimiterOf(boxes);
+  const nested = boxes.some((b) => b.path.toUpperCase().startsWith('INBOX' + d));
+  return nested ? `INBOX${d}${name}` : name;
+}
+
 async function findMailbox(client: ImapFlow, use: Exclude<SpecialUse, null>): Promise<string | null> {
-  const boxes = await listMailboxes(client);
+  const boxes = await listRaw(client);
   return boxes.find((b) => b.specialUse === use)?.path ?? null;
 }
 
-/** Garante que exista uma pasta de Spam/Lixeira, criando-a se necessário. */
-async function ensureMailbox(client: ImapFlow, use: 'junk' | 'trash' | 'sent'): Promise<string> {
+/** Garante que exista a pasta (Spam, Lixeira, Enviados, Arquivo), criando-a se necessário. */
+async function ensureMailbox(client: ImapFlow, use: 'junk' | 'trash' | 'sent' | 'archive'): Promise<string> {
   const found = await findMailbox(client, use);
   if (found) return found;
-  const name = { junk: 'Junk', trash: 'Trash', sent: 'Sent' }[use];
-  const boxes = await client.list();
-  const delimiter = boxes[0]?.delimiter ?? '/';
-  // Servidores no estilo cPanel exigem pastas dentro de INBOX (ex.: INBOX.Junk).
-  const nested = boxes.some((b) => b.path.toUpperCase().startsWith('INBOX' + delimiter));
-  const path = nested ? `INBOX${delimiter}${name}` : name;
+  const path = pathFor(await listRaw(client), STANDARD_NAMES[use]);
   await client.mailboxCreate(path).catch(() => undefined);
   return path;
+}
+
+/** Pastas que o app não deixa renomear nem apagar (as do sistema). */
+function isProtected(box: MailboxInfo | undefined): boolean {
+  return !box || box.path.toUpperCase() === 'INBOX' || box.specialUse !== null;
+}
+
+/** Criar, renomear e apagar pastas, como no Thunderbird. */
+export async function manageFolder(
+  client: ImapFlow,
+  op:
+    | { do: 'create'; name: string; parent?: string }
+    | { do: 'rename'; path: string; name: string }
+    | { do: 'delete'; path: string },
+): Promise<MailResponses['folder']> {
+  const boxes = await listRaw(client);
+  const all = await client.list();
+  const exists = (path: string) => all.some((b) => b.path.toLowerCase() === path.toLowerCase());
+  const d = delimiterOf(boxes);
+  let path: string | null = null;
+  if (op.do === 'create') {
+    if (op.parent && !all.some((b) => b.path === op.parent))
+      throw new MailError('MAILBOX_NOT_FOUND', 'A pasta onde criar não existe mais. Atualize a lista.');
+    path = op.parent ? `${op.parent}${d}${op.name}` : pathFor(boxes, op.name);
+    if (exists(path)) throw new MailError('BAD_REQUEST', `Já existe uma pasta “${op.name}” aí.`);
+    await client.mailboxCreate(path).catch((e: unknown) => {
+      throw new MailError(
+        'BAD_REQUEST',
+        `O servidor não deixou criar a pasta (${String((e as Error).message ?? e).slice(0, 120)}).`,
+      );
+    });
+  } else {
+    const box = boxes.find((b) => b.path === op.path);
+    if (!box) throw new MailError('MAILBOX_NOT_FOUND', 'Pasta não encontrada no servidor. Atualize a lista.');
+    if (isProtected(box))
+      throw new MailError(
+        'BAD_REQUEST',
+        'As pastas do sistema (Entrada, Spam, Enviados, Lixeira, Arquivo) não podem ser renomeadas nem apagadas.',
+      );
+    const children = all.filter((b) => b.path.startsWith(op.path + d));
+    if (op.do === 'rename') {
+      const cut = op.path.lastIndexOf(d);
+      path = cut >= 0 ? `${op.path.slice(0, cut)}${d}${op.name}` : op.name;
+      if (path === op.path) return { path, mailboxes: boxes };
+      if (exists(path)) throw new MailError('BAD_REQUEST', `Já existe uma pasta “${op.name}” aí.`);
+      await client.mailboxRename(op.path, path);
+    } else {
+      if (children.length)
+        throw new MailError('BAD_REQUEST', 'A pasta tem subpastas. Apague ou mova as subpastas antes.');
+      // Como no Thunderbird: as mensagens vão para a Lixeira antes de a pasta sumir.
+      if (box.total) {
+        const trash = await ensureMailbox(client, 'trash');
+        const lock = await client.getMailboxLock(op.path);
+        try {
+          await client.messageMove('1:*', trash);
+        } finally {
+          lock.release();
+        }
+      }
+      await client.mailboxDelete(op.path);
+    }
+  }
+  return { path, mailboxes: await listMailboxes(client) };
 }
 
 const flagsOf = (f: Set<string> | undefined) => (f ? [...f] : []);
@@ -231,6 +327,7 @@ export async function applyAction(
   let target: string | null = null;
   if (action === 'junk') target = await ensureMailbox(client, 'junk');
   if (action === 'trash') target = await ensureMailbox(client, 'trash');
+  if (action === 'archive') target = await ensureMailbox(client, 'archive');
   if (action === 'move') {
     if (!destination) throw new MailError('BAD_REQUEST', 'Informe a pasta de destino.');
     target = destination;

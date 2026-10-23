@@ -10,7 +10,15 @@ import { readConfig, type ServerConfig } from './config.js';
 import { MailError } from './errors.js';
 import { checkAccess } from './guard.js';
 import { createRdapLookup, type RdapLookup } from './rdap.js';
-import { appendToSent, applyAction, fetchMessages, listMailboxes, syncMailbox, withImap } from './imap.js';
+import {
+  appendToSent,
+  applyAction,
+  fetchMessages,
+  listMailboxes,
+  manageFolder,
+  syncMailbox,
+  withImap,
+} from './imap.js';
 import { pop3Action, pop3Fetch, pop3Mailboxes, pop3Sync, pop3Unsupported, withPop3 } from './pop3.js';
 import { buildMessage, sendMessage, verifySmtp } from './smtp.js';
 
@@ -61,6 +69,15 @@ const handlers: Handlers = {
       return withPop3(config, account, (c) => pop3Action(c, mailbox, uids, action));
     }
     return withImap(config, account, (c) => applyAction(c, mailbox, uids, action, destination));
+  },
+  async folder(body, config) {
+    const { account, folder } = requestSchemas.folder.parse(body);
+    if (isPop3(account))
+      throw new MailError(
+        'BAD_REQUEST',
+        'Contas POP3 não têm pastas no servidor. Para criar pastas, configure a conta como IMAP.',
+      );
+    return withImap(config, account, (c) => manageFolder(c, folder));
   },
   async send(body, config) {
     const { account, message } = requestSchemas.send.parse(body);

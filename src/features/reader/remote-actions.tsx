@@ -1,5 +1,7 @@
-import { useState } from 'react';
+import { useMemo, useState } from 'react';
 import {
+  ArchiveIcon,
+  FolderInputIcon,
   ForwardIcon,
   InboxIcon,
   MailIcon,
@@ -20,6 +22,15 @@ import {
   AlertDialogTitle,
 } from '@/components/ui/alert-dialog';
 import { Button } from '@/components/ui/button';
+import {
+  DropdownMenu,
+  DropdownMenuContent,
+  DropdownMenuItem,
+  DropdownMenuLabel,
+  DropdownMenuTrigger,
+} from '@/components/ui/dropdown-menu';
+import { mailboxIcon } from '@/features/accounts/mailbox-icon';
+import { sortMailboxes } from '@/services/mail/mailbox-names';
 import { Tooltip, TooltipContent, TooltipTrigger } from '@/components/ui/tooltip';
 import { draftFrom } from '@/services/mail/compose';
 import { isSeen, protocolOf } from '@/services/mail/connection';
@@ -62,6 +73,17 @@ export function RemoteActions({ email, folder }: { email: InspectedEmail; folder
     ),
   );
   const [confirmDelete, setConfirmDelete] = useState(false);
+  const allFolders = useFoldersStore((s) => s.folders);
+  // "Mover para…": as outras pastas da mesma conta, na ordem da barra lateral.
+  const targets = useMemo(
+    () =>
+      sortMailboxes(
+        allFolders.filter(
+          (f) => f.source?.accountId === folder.source?.accountId && f.id !== folder.id && f.source?.path,
+        ),
+      ),
+    [allFolders, folder],
+  );
   if (!account || !folder.source) return null;
 
   const use = folder.source.specialUse;
@@ -107,6 +129,37 @@ export function RemoteActions({ email, folder }: { email: InspectedEmail; folder
             <ShieldBanIcon />
           </Action>
         )
+      )}
+      {!pop3 && use !== 'archive' && use !== 'trash' && (
+        <Action label="Arquivar" onClick={() => void act(folder.id, [email.id], 'archive')}>
+          <ArchiveIcon />
+        </Action>
+      )}
+      {!pop3 && targets.length > 0 && (
+        <DropdownMenu>
+          <DropdownMenuTrigger asChild>
+            <Button variant="outline" size="sm" aria-label="Mover para outra pasta">
+              <FolderInputIcon />
+              <span className="max-sm:sr-only">Mover para</span>
+            </Button>
+          </DropdownMenuTrigger>
+          <DropdownMenuContent align="start" className="max-h-80 w-56 overflow-y-auto">
+            <DropdownMenuLabel className="text-muted-foreground text-xs font-normal">
+              Mover para a pasta
+            </DropdownMenuLabel>
+            {targets.map((f) => {
+              const Icon = mailboxIcon(f.source?.specialUse);
+              return (
+                <DropdownMenuItem
+                  key={f.id}
+                  onSelect={() => void act(folder.id, [email.id], 'move', f.source!.path)}
+                >
+                  <Icon /> <span className="truncate">{f.title}</span>
+                </DropdownMenuItem>
+              );
+            })}
+          </DropdownMenuContent>
+        </DropdownMenu>
       )}
       {!pop3 &&
         (use === 'trash' ? (
