@@ -1,6 +1,7 @@
 # 0007 · E-mail marketing com custo por disparo
 
-- Status: proposta (base na R1, primeiro disparo na R2)
+- Status: proposta (base na R1, primeiro disparo na R2). Créditos e cobrança: em espera desde 23/10/2026,
+  junto com o plano comercial (veja o ROADMAP).
 - Data: 2026-10-17
 
 ## Contexto
@@ -17,9 +18,10 @@ DMARC alinhados para quem envia em volume, descadastro em um clique e reclamaç�
   nunca prejudique a entrega dos e-mails de atendimento.
 - **Provedores plugáveis** (`provedores_envio`): SMTP próprio para pouco volume, Amazon SES e Brevo por
   API. Quem roda no próprio servidor usa a própria conta do provedor e paga direto a ele.
-- **Créditos de disparo** (1 crédito = 1 e-mail) nos planos hospedados: franquia mensal incluída no plano
+- **Créditos de disparo** _(em espera)_ (1 crédito = 1 e-mail) nos planos hospedados: franquia mensal incluída no plano
   e pacotes extras. Saldo calculado pelos movimentos (`creditos_movimentos`), estimativa de custo antes
-  de enviar e bloqueio sem saldo.
+  de enviar e bloqueio sem saldo. Enquanto o plano comercial está em espera, o mesmo controle vale
+  como **estimativa de envios e limite por servidor de envio**, sem preço.
 - **Conformidade embutida, não opcional:** base legal da LGPD por contato, cabeçalho `List-Unsubscribe`
   com um clique (RFC 8058), supressão automática de descadastros, devoluções e reclamações, envio em
   fila com limite por hora e assistente de SPF, DKIM e DMARC.
@@ -29,9 +31,8 @@ DMARC alinhados para quem envia em volume, descadastro em um clique e reclamaç�
 
 ## Consequências
 
-- Depende do banco (R1) e da fila no Redis (R1). Primeiro disparo previsto para o fim de abril de 2027
-  (Sprint 12).
-- Receita nova com margem alta: o Amazon SES cobra US$ 0,10 por mil e-mails, cerca de R$ 0,51 com o dólar
+- Depende do banco (R1) e da fila no Redis (R1). Primeiro disparo na Sprint 12, sem data.
+- _(Em espera.)_ Receita nova com margem alta: o Amazon SES cobra US$ 0,10 por mil e-mails, cerca de R$ 0,51 com o dólar
   a R$ 5,12 (setembro de 2026).
 - Risco de abuso por cliente que compra lista: mitigado por base legal obrigatória, limite de volume
   para contas novas e suspensão automática se as reclamações passarem de 0,3%.

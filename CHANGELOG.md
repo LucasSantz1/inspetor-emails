@@ -6,7 +6,15 @@ sem aviso.
 
 ## [Não lançado]
 
-Próximos passos na [ROADMAP.md](ROADMAP.md) (R0 · Uso em casa).
+Próximos passos na [ROADMAP.md](ROADMAP.md) (R1 · Trabalho em equipe, Sprint 7).
+
+### Documentação
+
+- Planos com foco só em desenvolvimento: o roadmap deixa de ter preços, planos pagos, piloto pago, metas
+  de pagantes e datas de lançamento. As releases avançam por critério técnico. A parte comercial não foi
+  apagada: está na seção "Plano comercial (em espera)" do `ROADMAP.md`, com o que fazer para retomar.
+- ADR-0007: créditos e cobrança do e-mail marketing em espera; o controle vale como estimativa de envios
+  e limite por servidor.
 
 ## [0.19.0] · 2026-10-23
 
