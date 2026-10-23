@@ -8,6 +8,23 @@ sem aviso.
 
 Próximos passos na [ROADMAP.md](ROADMAP.md) (R0 · Uso em casa).
 
+## [0.18.0] · 2026-10-23
+
+### Adicionado
+
+- **ImobiBrasil: cadastrar o remetente como cliente** pela API (`POST /pessoa/inserir`), com o
+  token. O botão no cartão do CRM abre uma janela com o **nome** (do "De" do e-mail) e o **e-mail**
+  já preenchidos, a escolha **pessoa física ou jurídica** e o **telefone** opcional. Vai como
+  cliente ativo, origem de captação "E-mail", "cliente desde" hoje e o assunto e o começo da
+  mensagem em "Mais informações". A resposta do ImobiBrasil (código do cliente ou o motivo da
+  recusa) aparece na tela.
+- A janela de cadastro vale também para a API de Integração de Leads (nome e telefone).
+
+### Mudado
+
+- "Cadastrar lead" passa a se chamar **Cadastrar cliente**.
+- A busca de imóveis continua pelo XML dos portais; a API só é usada quando não há XML.
+
 ## [0.17.0] · 2026-10-23
 
 Ajustes pela documentação da API do ImobiBrasil (`api.json`, enviada pelo dono do produto).

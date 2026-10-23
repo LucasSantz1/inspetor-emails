@@ -128,7 +128,7 @@ describe('integrações (armazenamento e busca)', () => {
     expect(r.hits[0]!.integration.label).toBe('XML');
   });
 
-  it('só oferece “cadastrar lead” com token, site e origem preenchidos', async () => {
+  it('só oferece “cadastrar cliente” com o token da API ou com token, site e origem da API de leads', async () => {
     const { store } = makeStore();
     const partial = await store.getState().save({
       provider: 'imobibrasil',
@@ -146,5 +146,10 @@ describe('integrações (armazenamento e busca)', () => {
       partial.id,
     );
     expect(canSendLead(full)).toBe(true);
+    // ImobiBrasil com o token da API cadastra cliente sem a API de leads
+    const api = await store
+      .getState()
+      .save({ provider: 'imobibrasil', label: 'API', settings: {}, secrets: { apiToken: 'tok' } });
+    expect(canSendLead(api)).toBe(true);
   });
 });

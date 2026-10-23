@@ -93,12 +93,12 @@ export const CRM_PROVIDERS: readonly CrmProviderInfo[] = [
     status: 'beta',
     capabilities: ['properties', 'leads'],
     summary:
-      'Conecta pela API do ImobiBrasil (token gerado com o login do CRM), busca imóveis pelo XML dos portais e cadastra o remetente como lead.',
+      'Busca imóveis pelo XML dos portais e cadastra o remetente do e-mail como cliente pela API (token gerado com o login do CRM).',
     website: 'https://www.imobibrasil.com.br',
     howTo: [
       'API do ImobiBrasil: em “Token da API”, entre com o login e a senha do acesso administrador do CRM e clique em “Gerar token”. A senha serve só para gerar o token e não fica salva.',
       'Imóveis: com o token, a busca já usa a API (até 5 imóveis por busca). Se tiver o link do XML dos portais (ZAP/Viva Real), cole abaixo: a busca passa a usar o XML, com fotos e sem gastar a cota da API.',
-      'Leads: nas opções avançadas, o token da “API de Integração de Leads”, o código de origem e o site cadastrado (fornecidos pelo ImobiBrasil).',
+      'Leads: com o token, o botão “Cadastrar cliente” no e-mail cadastra o remetente como cliente no CRM (nome, e-mail e origem “E-mail”; tipo de pessoa e telefone opcionais). Sem o token, use a “API de Integração de Leads” nas opções avançadas.',
     ],
     fields: [
       {
@@ -497,6 +497,8 @@ export interface LeadInput {
   readonly name: string;
   readonly email: string;
   readonly phone?: string;
+  /** F = pessoa física, J = pessoa jurídica. */
+  readonly personType?: 'F' | 'J';
   readonly message: string;
   readonly propertyCode?: string;
 }

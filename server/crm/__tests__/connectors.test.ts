@@ -5,7 +5,12 @@ import { handleCrmRequest } from '../handlers.js';
 import { createHttpClient } from '../http.js';
 import { clearFeedCache } from '../providers/feed.js';
 import { IMOB_TOKEN, IMOB_TOKEN_S1, imobQuota, startFakeCrm } from './fake-crm-server.js';
-import { clearImobibrasilCache, resetImobibrasilCounters, tokenFromLogin } from '../providers/imobibrasil.js';
+import {
+  clearImobibrasilCache,
+  personBody,
+  resetImobibrasilCounters,
+  tokenFromLogin,
+} from '../providers/imobibrasil.js';
 
 const config: ServerConfig = {
   accessCode: 'codigo-de-teste-123',
@@ -344,6 +349,64 @@ describe('ImobiBrasil: API completa com token', () => {
     expect((await call('test', { connection: other })).body).toMatchObject({
       ok: false,
       error: { code: 'RATE_LIMITED' },
+    });
+  });
+
+  it('cadastra o remetente como cliente em POST /pessoa/inserir, com origem E-mail', async () => {
+    const connection = conn('imobibrasil', {}, { apiToken: IMOB_TOKEN });
+    const r = await ok<{ message: string }>('lead', {
+      connection,
+      lead: {
+        name: 'Maria Souza',
+        email: 'maria@cliente.com',
+        phone: '(12) 99999-0000',
+        message: 'Assunto: Visita\n\nQuero visitar',
+        propertyCode: 'AP-501',
+      },
+    });
+    expect(r.message).toBe('Maria Souza cadastrado como cliente no ImobiBrasil (código 9001).');
+    const sent = fake.requests.find((q) => q.path === '/imob2/v1/app/pessoa/inserir')!;
+    expect(sent.method).toBe('POST');
+    expect(sent.headers['x-authorization']).toBe(`Bearer ${IMOB_TOKEN}`);
+    expect(sent.headers['content-type']).toBe('application/json');
+    const body = JSON.parse(sent.body) as Record<string, unknown>;
+    expect(body).toMatchObject({
+      tipoCadastro: 'cliente',
+      nomeResponsavel: 'Maria Souza',
+      tipoPessoa: 'F',
+      status: 'Ativo',
+      email: 'maria@cliente.com',
+      telefone1: '(12) 99999-0000',
+      origemCaptacao: 'E-mail',
+      maisInfo: 'Imóvel de interesse: AP-501\n\nAssunto: Visita\n\nQuero visitar',
+    });
+    expect(body.clienteDesde).toMatch(/^\d{2}\/\d{2}\/\d{4}$/);
+    expect(body).not.toHaveProperty('razaoSocial');
+    // a API de leads antiga não é usada quando há token
+    expect(fake.requests.some((q) => q.path === '/leads')).toBe(false);
+
+    const dup = await call('lead', {
+      connection,
+      lead: { name: 'X', email: 'ja@cadastrado.com', message: '' },
+    });
+    expect(dup.body).toMatchObject({ ok: false, error: { code: 'BAD_RESPONSE' } });
+    if (!dup.body.ok) expect(dup.body.error.message).toBe('O ImobiBrasil respondeu: E-mail já cadastrado.');
+  });
+
+  it('pessoa jurídica leva a razão social; campos vazios não vão', () => {
+    const body = personBody(
+      { name: 'Lima Engenharia', email: 'contato@lima.com', message: '', personType: 'J', phone: ' ' },
+      new Date('2026-10-23T02:00:00Z'),
+    );
+    expect(body).toEqual({
+      tipoCadastro: 'cliente',
+      nomeResponsavel: 'Lima Engenharia',
+      tipoPessoa: 'J',
+      status: 'Ativo',
+      razaoSocial: 'Lima Engenharia',
+      email: 'contato@lima.com',
+      clienteDesde: '22/10/2026', // 23h de Brasília ainda é dia 22
+      origemCaptacao: 'E-mail',
     });
   });
 

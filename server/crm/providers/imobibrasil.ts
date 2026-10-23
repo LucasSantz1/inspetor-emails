@@ -16,7 +16,7 @@ import { createHash } from 'node:crypto';
 import { jwtExpiry } from '../../../src/shared/jwt.js';
 import { ENDPOINTS } from '../endpoints.js';
 import { CrmError } from '../errors.js';
-import type { CrmProperty, PropertyPurpose } from '../../../src/shared/crm-providers.js';
+import type { CrmProperty, LeadInput, PropertyPurpose } from '../../../src/shared/crm-providers.js';
 import { TtlCache } from '../cache.js';
 import { ensureOk, parseJson, type HttpClient, type HttpResponse } from '../http.js';
 import {
@@ -227,7 +227,21 @@ export async function imobibrasilGet(
   route: string,
   query?: ApiRequest['query'],
 ): Promise<unknown> {
-  const res = await imobibrasilApi(ctx, route, { query });
+  return imobibrasilCall(ctx, route, { query }, true);
+}
+
+/** POST com corpo JSON; `status: false` vira a mensagem do ImobiBrasil (ex.: e-mail já cadastrado). */
+export async function imobibrasilPost(ctx: ConnectorContext, route: string, body: unknown): Promise<unknown> {
+  return imobibrasilCall(ctx, route, { method: 'POST', body }, false);
+}
+
+async function imobibrasilCall(
+  ctx: ConnectorContext,
+  route: string,
+  req: ApiRequest,
+  emptyIsList: boolean,
+): Promise<unknown> {
+  const res = await imobibrasilApi(ctx, route, req);
   let body: Envelope;
   try {
     body = JSON.parse(res.text()) as Envelope;
@@ -238,7 +252,8 @@ export async function imobibrasilGet(
     const said = [body.resultSet, body.message].find((v) => typeof v === 'string' && v.trim()) as
       string | undefined;
     // “Nenhum registro encontrado” e afins: lista vazia, não erro.
-    if (res.status === 404 || (said && /nenhum|n[aã]o (foi )?encontrad/i.test(said))) return { data: [] };
+    if (emptyIsList && (res.status === 404 || (said && /nenhum|n[aã]o (foi )?encontrad/i.test(said))))
+      return { data: [] };
     throw new CrmError(
       'BAD_RESPONSE',
       `O ImobiBrasil respondeu: ${said?.slice(0, 200) ?? `erro HTTP ${res.status}`}.`,
@@ -353,6 +368,55 @@ async function searchByApi(ctx: ConnectorContext, query: ParsedPropertyQuery): P
   return { properties: filtered.properties, total: Math.max(found.total ?? 0, filtered.total) };
 }
 
+/* ---------------- cadastro de cliente (lead) pela API ---------------- */
+
+/** Data de hoje no formato do ImobiBrasil (d/m/Y), no fuso de Brasília. */
+export function todayBr(now = new Date()): string {
+  return now.toLocaleDateString('pt-BR', {
+    timeZone: 'America/Sao_Paulo',
+    day: '2-digit',
+    month: '2-digit',
+    year: 'numeric',
+  });
+}
+
+/**
+ * Corpo de `POST /pessoa/inserir` (campos do api.json). Só vai o que está preenchido: nome e
+ * e-mail vêm do remetente, a origem de captação é "E-mail" e o tipo de pessoa e o telefone podem
+ * ser completados por quem cadastra.
+ */
+export function personBody(lead: LeadInput, now = new Date()): Record<string, unknown> {
+  const tipoPessoa = lead.personType ?? 'F';
+  const info = [lead.propertyCode ? `Imóvel de interesse: ${lead.propertyCode}` : '', lead.message]
+    .filter(Boolean)
+    .join('\n\n')
+    .slice(0, 3000);
+  return compact({
+    tipoCadastro: 'cliente',
+    nomeResponsavel: lead.name.trim(),
+    tipoPessoa,
+    status: 'Ativo',
+    // Pessoa jurídica: o nome do remetente costuma ser o da empresa.
+    razaoSocial: tipoPessoa === 'J' ? lead.name.trim() : undefined,
+    email: lead.email.trim(),
+    telefone1: lead.phone?.trim() || undefined,
+    clienteDesde: todayBr(now),
+    origemCaptacao: 'E-mail',
+    maisInfo: info || undefined,
+  });
+}
+
+async function insertPerson(ctx: ConnectorContext, lead: LeadInput): Promise<{ message: string }> {
+  const result = await imobibrasilPost(ctx, 'pessoa/inserir', personBody(lead));
+  const code =
+    result && typeof result === 'object'
+      ? toText(pickFirst(result, 'codigoPessoa', 'codigo', 'id'))
+      : toText(result);
+  return {
+    message: `${lead.name.trim()} cadastrado como cliente no ImobiBrasil${code && /^\d+$/.test(code) ? ` (código ${code})` : ''}.`,
+  };
+}
+
 /* ---------------- conector ---------------- */
 
 export const imobibrasilConnector: CrmConnector = {
@@ -385,7 +449,12 @@ export const imobibrasilConnector: CrmConnector = {
     );
   },
 
+  /**
+   * Com o token da API: cadastra o remetente como cliente em `POST /pessoa/inserir`.
+   * Sem ele, usa a API de Integração de Leads (opções avançadas), como antes.
+   */
   async sendLead(ctx, lead) {
+    if (ctx.secrets.apiToken?.trim()) return insertPerson(ctx, lead);
     const token = ctx.secrets.leadToken?.trim();
     const website = ctx.settings.leadWebsite?.trim();
     const origem = ctx.settings.leadOrigem?.trim();

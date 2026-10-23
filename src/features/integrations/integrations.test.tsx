@@ -180,6 +180,51 @@ describe('cartão do CRM no e-mail', () => {
     expect(el.textContent).toContain('Conectar CRM');
   });
 
+  it('cadastra o remetente como cliente: nome e e-mail do e-mail, tipo de pessoa e telefone opcionais', async () => {
+    await useIntegrationsStore.getState().save({
+      provider: 'imobibrasil',
+      label: 'ImobiBrasil',
+      settings: { feedUrl: 'https://x/f.xml' },
+      secrets: { apiToken: 'tok' },
+    });
+    useIntegrationsStore.setState({ loaded: true });
+    const sent: Record<string, unknown>[] = [];
+    api((path, body) => {
+      expect(path).toBe('/api/crm/lead');
+      sent.push(body);
+      return {
+        ok: true,
+        data: { message: 'João Lima cadastrado como cliente no ImobiBrasil (código 9001).' },
+      };
+    });
+    await act(async () => root.render(<CrmContactCard email={email!} />));
+    await act(async () => buttonByText('Cadastrar remetente como cliente no ImobiBrasil')!.click());
+
+    const nome = document.getElementById('lead-nome') as HTMLInputElement;
+    expect(nome.value).toBe('João Lima');
+    expect((document.getElementById('lead-email') as HTMLInputElement).value).toBe('joao@cliente.com');
+    expect(document.body.textContent).toContain('origem de captação E-mail');
+    const juridica = [...document.querySelectorAll('[role="radio"]')].find(
+      (b) => b.textContent === 'Pessoa jurídica',
+    ) as HTMLButtonElement;
+    await act(async () => juridica.click());
+    await act(async () =>
+      type(document.getElementById('lead-telefone') as HTMLInputElement, '(12) 98888-1111'),
+    );
+    await act(async () => buttonByText('Cadastrar')!.click());
+    await act(async () => {
+      await vi.waitFor(() => expect(sent).toHaveLength(1));
+    });
+    expect(sent[0]!.lead).toEqual({
+      name: 'João Lima',
+      email: 'joao@cliente.com',
+      phone: '(12) 98888-1111',
+      personType: 'J',
+      message: expect.stringContaining('Assunto: Apartamento no Centro'),
+    });
+    expect(sent[0]!.connection).toMatchObject({ provider: 'imobibrasil', secrets: { apiToken: 'tok' } });
+  });
+
   it('mostra o cliente encontrado e o atalho de imóvel', async () => {
     await useIntegrationsStore
       .getState()

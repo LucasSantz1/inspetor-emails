@@ -93,6 +93,14 @@ function imobibrasilApi2(req: Recorded, res: http.ServerResponse) {
   }
   const path = req.path.replace(/^\/v1\/app/, '');
   if (path === '/account/status') return json(res, 200, { status: true, resultSet: { statusConta: true } });
+  if (path === '/pessoa/inserir' && req.method === 'POST') {
+    const body = JSON.parse(req.body) as Record<string, unknown>;
+    if (!body.nomeResponsavel || !['F', 'J'].includes(String(body.tipoPessoa)))
+      return json(res, 400, { status: false, resultSet: 'Informe o nome do responsável e o tipo de pessoa' });
+    if (body.email === 'ja@cadastrado.com')
+      return json(res, 400, { status: false, resultSet: 'E-mail já cadastrado' });
+    return json(res, 200, { status: true, resultSet: { codigoPessoa: 9001 } });
+  }
   if (path === '/imovel/lista') {
     const q = req.query;
     let rows = Object.values(IMOB_DADOS);

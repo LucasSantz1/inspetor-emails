@@ -1,5 +1,4 @@
 import { useEffect, useState } from 'react';
-import { toast } from 'sonner';
 import {
   BuildingIcon,
   ExternalLinkIcon,
@@ -21,6 +20,8 @@ import type { InspectedEmail } from '@/services/inspection';
 import { useAccountsStore } from '@/state/accounts-store';
 import { canSendLead, capableOf, useIntegrationsStore, type ContactLookup } from '@/state/integrations-store';
 import type { Folder } from '@/storage';
+import { LeadDialog } from './lead-dialog';
+import { senderName, type LeadDraft } from './lead';
 
 /**
  * Resultados por endereço durante a sessão: trocar de e-mail e voltar não consulta o CRM
@@ -66,12 +67,12 @@ interface Props {
 
 /** Cartão “CRM” no leitor: quem é o remetente no CRM e atalho para responder com um imóvel. */
 export function CrmContactCard({ email, folder }: Props) {
-  const { integrations, loaded, openDialog, openPropertySearch, sendLead } = useIntegrationsStore();
+  const { integrations, loaded, openDialog, openPropertySearch } = useIntegrationsStore();
   const account = useAccountsStore((s) => s.accounts.find((a) => a.id === folder?.source?.accountId));
   const firstAccount = useAccountsStore((s) => s.accounts[0]);
   const openComposer = useAccountsStore((s) => s.openComposer);
   const [version, setVersion] = useState(0);
-  const [sendingLead, setSendingLead] = useState(false);
+  const [leadOpen, setLeadOpen] = useState(false);
 
   const sender = email.parsed.replyTo[0]?.address || email.parsed.from.address;
   const contactSources = capableOf(integrations, 'contacts');
@@ -111,21 +112,13 @@ export function CrmContactCard({ email, folder }: Props) {
         : { kind: 'browse' },
     );
 
-  const registerLead = async () => {
-    if (!leadTarget) return;
-    setSendingLead(true);
-    try {
-      const message = await sendLead(leadTarget.id, {
-        name: email.parsed.from.name || sender.split('@')[0] || sender,
-        email: sender,
-        message: `Assunto: ${email.parsed.subject}\n\n${email.parsed.text.slice(0, 3000)}`,
-      });
-      toast.success(message);
-    } catch (e) {
-      toast.error('Lead não cadastrado', { description: e instanceof Error ? e.message : String(e) });
-    } finally {
-      setSendingLead(false);
-    }
+  const registerLead = () => setLeadOpen(true);
+  // O nome só vale quando o "De" é o próprio remetente (Responder-para de outro endereço: usa o endereço).
+  const fromIsSender = email.parsed.from.address.toLowerCase() === sender.toLowerCase();
+  const leadDraft: LeadDraft = {
+    name: senderName(fromIsSender ? email.parsed.from.name : undefined, sender),
+    email: sender,
+    message: `Assunto: ${email.parsed.subject}\n\n${email.parsed.text.slice(0, 3000)}`,
   };
 
   const matches = data?.matches ?? [];
@@ -227,18 +220,16 @@ export function CrmContactCard({ email, folder }: Props) {
                     .join(', ')}.`}
             </p>
             {leadTarget && data.errors.length < data.searched.length && (
-              <Button size="sm" variant="outline" onClick={() => void registerLead()} disabled={sendingLead}>
-                {sendingLead ? <Loader2Icon className="animate-spin" /> : <UserPlusIcon />} Cadastrar lead no{' '}
-                {leadTarget.label}
+              <Button size="sm" variant="outline" onClick={registerLead}>
+                <UserPlusIcon /> Cadastrar cliente no {leadTarget.label}
               </Button>
             )}
           </div>
         ) : null}
 
         {!matches.length && !loading && leadTarget && contactSources.length === 0 && (
-          <Button size="sm" variant="outline" onClick={() => void registerLead()} disabled={sendingLead}>
-            {sendingLead ? <Loader2Icon className="animate-spin" /> : <UserPlusIcon />} Cadastrar remetente
-            como lead no {leadTarget.label}
+          <Button size="sm" variant="outline" onClick={registerLead}>
+            <UserPlusIcon /> Cadastrar remetente como cliente no {leadTarget.label}
           </Button>
         )}
 
@@ -248,6 +239,9 @@ export function CrmContactCard({ email, folder }: Props) {
           </p>
         ))}
       </CardContent>
+      {leadTarget && leadOpen && (
+        <LeadDialog target={leadTarget} draft={leadDraft} open={leadOpen} onOpenChange={setLeadOpen} />
+      )}
     </Card>
   );
 }

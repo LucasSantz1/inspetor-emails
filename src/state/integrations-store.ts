@@ -89,9 +89,13 @@ export function capableOf(list: readonly Integration[], capability: CrmCapabilit
   return list.filter((i) => findProvider(i.provider)?.capabilities.includes(capability) ?? false);
 }
 
-/** Leads só valem quando os campos opcionais da API de leads foram preenchidos. */
+/**
+ * Quem recebe leads: ImobiBrasil com o token da API (cadastro de cliente em /pessoa/inserir) ou
+ * com a API de Integração de Leads preenchida nas opções avançadas.
+ */
 export function canSendLead(i: Integration): boolean {
   if (!findProvider(i.provider)?.capabilities.includes('leads')) return false;
+  if (i.provider === 'imobibrasil' && i.secretKeys.includes('apiToken')) return true;
   return i.secretKeys.includes('leadToken') && !!i.settings.leadWebsite && !!i.settings.leadOrigem;
 }
 

@@ -34,9 +34,11 @@ export const crmRequestSchemas = {
   lead: z.object({
     connection: crmConnectionSchema,
     lead: z.object({
-      name: z.string().trim().min(1).max(70),
+      name: z.string().trim().min(1).max(120),
       email: z.string().trim().min(3).max(320),
       phone: z.string().trim().max(40).optional(),
+      /** F = pessoa física, J = pessoa jurídica (ImobiBrasil). */
+      personType: z.enum(['F', 'J']).optional(),
       message: z.string().trim().max(4000),
       propertyCode: z.string().trim().max(60).optional(),
     }),

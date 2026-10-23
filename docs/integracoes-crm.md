@@ -73,14 +73,39 @@ minutos em memória para as buscas seguintes serem instantâneas.
 - **Rotas usadas** (conferidas no `api.json` da documentação, `seu-dominio/api/v1/doc/`). Toda resposta
   vem como `{"status": true|false, "resultSet": …}`; em erro, o texto do ImobiBrasil aparece na tela.
 
-  | Para quê                | Rota                                                                                                 |
-  | ----------------------- | ---------------------------------------------------------------------------------------------------- |
-  | Testar conexão          | `GET /account/status` (`resultSet.statusConta`)                                                      |
-  | Buscar imóveis          | `GET /imovel/lista` (`status=ativo`, `referencia`, `bairro`, `cidade`, `valorMaxImovel`, `per_page`) |
-  | Detalhes de cada imóvel | `GET /imovel/dados/{codigoImovel}`                                                                   |
+  | Para quê                 | Rota                                                                                                 |
+  | ------------------------ | ---------------------------------------------------------------------------------------------------- |
+  | Testar conexão           | `GET /account/status` (`resultSet.statusConta`)                                                      |
+  | Buscar imóveis           | `GET /imovel/lista` (`status=ativo`, `referencia`, `bairro`, `cidade`, `valorMaxImovel`, `per_page`) |
+  | Detalhes de cada imóvel  | `GET /imovel/dados/{codigoImovel}`                                                                   |
+  | Cadastrar cliente (lead) | `POST /pessoa/inserir`                                                                               |
 
-  Cada busca faz 1 pedido da lista e 1 por imóvel (até 5), com os detalhes guardados 15 minutos. Com o
-  link do XML preenchido, a busca usa o XML (fotos e preços completos, sem gastar a cota).
+  **Imóveis:** a busca usa o **XML dos portais** quando o link está preenchido (fotos e preços
+  completos, sem gastar a cota). Sem o XML, usa a API: 1 pedido da lista e 1 por imóvel (até 5), com
+  os detalhes guardados 15 minutos.
+
+  **Cadastrar cliente:** quando o remetente não está no CRM, o cartão do e-mail mostra **Cadastrar
+  remetente como cliente no ImobiBrasil**. A janela já vem com o **nome** (o nome do "De" do e-mail) e o
+  **e-mail** do remetente; dá para escolher **pessoa física ou jurídica** e informar o **telefone**.
+  O app envia para `POST /pessoa/inserir`:
+
+  ```json
+  {
+    "tipoCadastro": "cliente",
+    "nomeResponsavel": "Maria Souza",
+    "tipoPessoa": "F",
+    "status": "Ativo",
+    "email": "maria@cliente.com",
+    "telefone1": "(12) 99999-0000",
+    "clienteDesde": "23/10/2026",
+    "origemCaptacao": "E-mail",
+    "maisInfo": "Assunto: … (começo da mensagem)"
+  }
+  ```
+
+  Campos em branco não vão. Em pessoa jurídica, o nome também vai como `razaoSocial`. Se o ImobiBrasil
+  recusar (ex.: "E-mail já cadastrado"), a mensagem dele aparece na tela. Sem o token, o cadastro usa a
+  API de Integração de Leads (abaixo).
 
 - **Cabeçalhos do token:** o app manda `X-Authorization: Bearer <token>` (orientação do ImobiBrasil) e
   também `token: <token>`, que é como o `api.json` descreve cada rota.
@@ -88,12 +113,11 @@ minutos em memória para as buscas seguintes serem instantâneas.
   dividem as mesmas vagas). Ao estourar, a API responde 429 com `Retry-After`; as respostas trazem
   `X-RateLimit-Limit` e `X-RateLimit-Remaining`. O Inspetor conta por conta (servidor + login), para em
   18 e respeita o `Retry-After` e o `X-RateLimit-Remaining: 0`.
-- **Ainda não usado:** as rotas `/cliente/*` estão marcadas como _Deprecated_ na documentação; a busca de
-  clientes vai usar `/pessoa/lista`, cujos parâmetros ainda precisam ser conferidos. Negócios,
-  mensagens e webhooks ficam para depois.
+- **Próximas versões:** buscar o remetente no CRM por `/pessoa/lista` (as rotas `/cliente/*` estão
+  marcadas como _Deprecated_), negócios, mensagens e webhooks.
 - **Imóveis pelo XML (opcional):** peça ao suporte o link do XML de portais e cole em "Link do XML de
   imóveis".
-- **Leads:** a "API de Integração de Leads" do ImobiBrasil é liberada pelo suporte para parceiros. Com o
+- **Leads sem o token:** a "API de Integração de Leads" do ImobiBrasil é liberada pelo suporte para parceiros. Com o
   token, o código de origem e o site cadastrado (opções avançadas), o cartão do e-mail mostra
   **Cadastrar lead no ImobiBrasil** quando o remetente não é encontrado. Envia nome, e-mail, a mensagem
   (assunto e começo do texto) e "E-mail" como captação.
