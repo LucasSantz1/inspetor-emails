@@ -8,6 +8,19 @@ sem aviso.
 
 Próximos passos na [ROADMAP.md](ROADMAP.md) (R0 · Uso em casa).
 
+## [0.16.1] · 2026-10-23
+
+### Adicionado
+
+- **ImobiBrasil: servidor da conta.** O quadro "Token da API" ganhou a escolha **Servidor 1**
+  (`api1.imobibrasil.app/v1/app/`) ou **Servidor 2** (`api2.imobibrasil.app/v1/app/`, o padrão).
+  Os pedidos à API vão para o servidor escolhido, e a tela mostra o link usado. Com o servidor
+  errado, o teste avisa e sugere trocar.
+
+### Segurança
+
+- O servidor só aceita "1" ou "2": o endereço da API nunca vem do usuário (sem SSRF).
+
 ## [0.16.0] · 2026-10-20
 
 ### Adicionado

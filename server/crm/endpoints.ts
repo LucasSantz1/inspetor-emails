@@ -5,7 +5,9 @@
 const DEFAULTS = {
   /** API completa do ImobiBrasil: login (gera o token) e base das rotas. */
   imobibrasilLogin: 'https://api1.imobibrasil.app/v1/app/account/login',
-  imobibrasilApi: 'https://api2.imobibrasil.app/v1/app/',
+  /** O ImobiBrasil tem dois servidores; cada conta fica num deles (a pessoa escolhe na tela). */
+  imobibrasilApi1: 'https://api1.imobibrasil.app/v1/app/',
+  imobibrasilApi2: 'https://api2.imobibrasil.app/v1/app/',
   imobibrasilLeads: 'https://admin01.imobibrasil.net/feed/integracao_leads_imobibrasil/integracao_api.php',
   hubspot: 'https://api.hubapi.com',
   /** {domain} = subdomínio validado da empresa no Pipedrive. */

@@ -125,6 +125,14 @@ describe('ImobiBrasil: token da API', () => {
       useIntegrationsStore.getState().openDialog({ kind: 'new', provider: 'imobibrasil' }),
     );
 
+    // servidor 2 vem marcado (o da documentação); a conta deste cliente é do servidor 1
+    const radios = [...document.querySelectorAll('[role="radio"]')] as HTMLButtonElement[];
+    expect(radios.map((r) => [r.textContent, r.getAttribute('aria-checked')])).toEqual([
+      ['Servidor 1api1.imobibrasil.app/v1/app/', 'false'],
+      ['Servidor 2api2.imobibrasil.app/v1/app/', 'true'],
+    ]);
+    await act(async () => radios[0]!.click());
+
     await act(async () =>
       type(document.getElementById('imobibrasil-login') as HTMLInputElement, 'admin@imob'),
     );
@@ -141,7 +149,9 @@ describe('ImobiBrasil: token da API', () => {
       path: '/api/crm/imobibrasil-token',
       body: { login: 'admin@imob', password: 'senha-do-crm' },
     });
-    expect(calls[1]!.body).toMatchObject({ connection: { secrets: { apiToken: TOKEN } } });
+    expect(calls[1]!.body).toMatchObject({
+      connection: { settings: { apiServer: '1' }, secrets: { apiToken: TOKEN } },
+    });
     // o token aparece inteiro logo depois de gerado, com status e validade
     expect(document.querySelector('[data-testid="imobibrasil-token"]')?.textContent).toBe(TOKEN);
     expect(document.body.textContent).toContain('Ativo');
@@ -150,6 +160,8 @@ describe('ImobiBrasil: token da API', () => {
     const saved = useIntegrationsStore.getState().integrations[0]!;
     expect(saved.secretKeys).toEqual(['apiToken']);
     expect(saved.settings.apiLogin).toBe('admin@imob');
+    expect(saved.settings.apiServer).toBe('1');
+    expect(document.body.textContent).toContain('em api1.imobibrasil.app/v1/app/');
     expect(JSON.stringify(saved)).not.toContain('senha-do-crm');
     expect(JSON.stringify(saved)).not.toContain(TOKEN); // cifrado
     expect(await useIntegrationsStore.getState().revealSecret(saved.id, 'apiToken')).toBe(TOKEN);

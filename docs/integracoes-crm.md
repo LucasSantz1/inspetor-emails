@@ -64,8 +64,9 @@ minutos em memória para as buscas seguintes serem instantâneas.
   ```
 
   O token devolvido aparece na tela (com **mostrar**, **copiar**, **gerar novo** e **remover**), é testado
-  e salvo cifrado neste navegador. Os pedidos seguintes vão para `https://api2.imobibrasil.app/v1/app/`
-  com o cabeçalho `X-Authorization: Bearer <token>`. A **senha não é guardada** (nem no navegador nem
+  e salvo cifrado neste navegador. Os pedidos seguintes vão para o **servidor da conta**, que a pessoa
+  escolhe na mesma tela: **Servidor 1** (`https://api1.imobibrasil.app/v1/app/`) ou **Servidor 2**
+  (`https://api2.imobibrasil.app/v1/app/`, o padrão), sempre com o cabeçalho `X-Authorization: Bearer <token>`. A **senha não é guardada** (nem no navegador nem
   no servidor): serve só para gerar o token. Quando o token é um JWT, a tela mostra a validade e avisa
   quando venceu.
 

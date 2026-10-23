@@ -4,7 +4,7 @@ import { overrideEndpoints } from '../endpoints.js';
 import { handleCrmRequest } from '../handlers.js';
 import { createHttpClient } from '../http.js';
 import { clearFeedCache } from '../providers/feed.js';
-import { IMOB_TOKEN, startFakeCrm } from './fake-crm-server.js';
+import { IMOB_TOKEN, IMOB_TOKEN_S1, startFakeCrm } from './fake-crm-server.js';
 import { resetImobibrasilCounters, tokenFromLogin } from '../providers/imobibrasil.js';
 
 const config: ServerConfig = {
@@ -27,7 +27,8 @@ beforeAll(async () => {
     jetimob: `${fake.base}/jetimob`,
     imobibrasilLeads: `${fake.base}/leads`,
     imobibrasilLogin: `${fake.base}/imob1/v1/app/account/login`,
-    imobibrasilApi: `${fake.base}/imob2/v1/app/`,
+    imobibrasilApi1: `${fake.base}/imobapi1/v1/app/`,
+    imobibrasilApi2: `${fake.base}/imob2/v1/app/`,
   });
 });
 afterAll(async () => {
@@ -197,7 +198,7 @@ describe('ImobiBrasil: API completa com token', () => {
     const r = await ok<{ message: string }>('test', {
       connection: conn('imobibrasil', {}, { apiToken: IMOB_TOKEN }),
     });
-    expect(r.message).toBe('Token da API aceito (vale até 31/12/2029).');
+    expect(r.message).toBe('Token da API aceito no servidor 2 (vale até 31/12/2029).');
     const sent = fake.requests.find((q) => q.path.startsWith('/imob2'))!;
     expect(sent.headers['x-authorization']).toBe(`Bearer ${IMOB_TOKEN}`);
 
@@ -206,6 +207,28 @@ describe('ImobiBrasil: API completa com token', () => {
 
     const none = await call('test', { connection: conn('imobibrasil') });
     expect(none.body).toMatchObject({ ok: false, error: { code: 'BAD_REQUEST' } });
+  });
+
+  it('usa o servidor da conta escolhido (1 ou 2); outro valor é recusado sem pedido', async () => {
+    const s1 = conn('imobibrasil', { apiServer: '1' }, { apiToken: IMOB_TOKEN_S1 });
+    expect((await ok<{ message: string }>('test', { connection: s1 })).message).toBe(
+      'Token da API aceito no servidor 1.',
+    );
+    expect(fake.requests.at(-1)!.path).toBe('/imobapi1/v1/app/');
+    expect(fake.requests.at(-1)!.headers['x-authorization']).toBe(`Bearer ${IMOB_TOKEN_S1}`);
+
+    // mesma conta apontando para o servidor 2: o ImobiBrasil recusa e a mensagem diz o que fazer
+    const wrong = await call('test', {
+      connection: conn('imobibrasil', { apiServer: '2' }, { apiToken: IMOB_TOKEN_S1 }),
+    });
+    expect(wrong.body).toMatchObject({ ok: false, error: { code: 'AUTH_FAILED' } });
+
+    fake.requests.length = 0;
+    const bad = await call('test', {
+      connection: conn('imobibrasil', { apiServer: 'https://evil.example/' }, { apiToken: IMOB_TOKEN }),
+    });
+    expect(bad.body).toMatchObject({ ok: false, error: { code: 'BAD_REQUEST' } });
+    expect(fake.requests).toHaveLength(0);
   });
 
   it('token vencido é avisado sem gastar pedido no ImobiBrasil', async () => {

@@ -23,6 +23,13 @@ import type { Integration } from '@/storage';
 import { useIntegrationsStore } from '@/state/integrations-store';
 
 const fmt = (t: number) => new Date(t).toLocaleString('pt-BR', { dateStyle: 'short', timeStyle: 'short' });
+/** Os dois servidores do ImobiBrasil: cada conta fica num deles. */
+const IMOBIBRASIL_SERVERS = {
+  '1': 'https://api1.imobibrasil.app/v1/app/',
+  '2': 'https://api2.imobibrasil.app/v1/app/',
+} as const;
+type Server = keyof typeof IMOBIBRASIL_SERVERS;
+
 const mask = (token: string) => (token.length > 16 ? `${token.slice(0, 8)}…${token.slice(-6)}` : '••••••••');
 
 export function ImobiBrasilToken({
@@ -51,6 +58,7 @@ export function ImobiBrasilToken({
     if (!token) useIntegrationsStore.setState({ freshToken: null });
   };
 
+  const server: Server = values.apiServer === '1' ? '1' : '2';
   const fresh = values.apiToken?.trim() || null;
   const saved = !cleared && !!integration?.secretKeys.includes('apiToken');
   const has = !!fresh || saved;
@@ -68,7 +76,11 @@ export function ImobiBrasilToken({
       setValue('apiTokenExp', r.expiresAt ? String(r.expiresAt) : '');
       setCleared(false);
       setShown(r.token);
-      await onGenerated({ apiToken: r.token, apiTokenExp: r.expiresAt ? String(r.expiresAt) : '' });
+      await onGenerated({
+        apiToken: r.token,
+        apiTokenExp: r.expiresAt ? String(r.expiresAt) : '',
+        apiServer: server,
+      });
     } catch (e) {
       setError(e instanceof Error ? e.message : String(e));
     } finally {
@@ -144,12 +156,41 @@ export function ImobiBrasilToken({
           </div>
           <p className="text-muted-foreground text-xs">
             {exp ? `${expired ? 'Venceu em' : 'Vale até'} ${fmt(exp)}. ` : ''}
-            Vai ao ImobiBrasil no cabeçalho <code>X-Authorization: Bearer …</code>, em
-            <code> api2.imobibrasil.app/v1/app/</code>.
+            Vai ao ImobiBrasil no cabeçalho <code>X-Authorization: Bearer …</code>, em{' '}
+            <code>{IMOBIBRASIL_SERVERS[server].replace('https://', '')}</code>.
             {fresh && !saved && ' Clique em “Salvar” para guardar.'}
           </p>
         </div>
       )}
+
+      <fieldset className="space-y-1.5">
+        <legend className="text-sm font-medium">Servidor da sua conta</legend>
+        <div role="radiogroup" aria-label="Servidor da sua conta" className="flex flex-wrap gap-2">
+          {(Object.keys(IMOBIBRASIL_SERVERS) as Server[]).map((s) => (
+            <button
+              key={s}
+              type="button"
+              role="radio"
+              aria-checked={server === s}
+              onClick={() => setValue('apiServer', s)}
+              className={cn(
+                'focus-visible:ring-ring rounded-md border px-3 py-1.5 text-left text-sm outline-none focus-visible:ring-2',
+                server === s ? 'border-primary bg-primary/5 font-medium' : 'hover:bg-muted',
+              )}
+            >
+              Servidor {s}
+              <span className="text-muted-foreground block font-mono text-[11px] font-normal">
+                {IMOBIBRASIL_SERVERS[s].replace('https://', '')}
+              </span>
+            </button>
+          ))}
+        </div>
+        <p className="text-muted-foreground text-xs">
+          Cada conta do ImobiBrasil fica num dos dois servidores. Se não souber qual é o seu, pergunte ao
+          suporte ou teste: com o servidor errado, o teste avisa que o token foi recusado.
+          {has && saved && ' Ao trocar, clique em “Salvar” para valer.'}
+        </p>
+      </fieldset>
 
       <div className="grid gap-3 sm:grid-cols-[1fr_1fr_auto] sm:items-end">
         <div className="space-y-1.5">

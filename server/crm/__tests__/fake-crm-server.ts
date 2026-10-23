@@ -20,6 +20,7 @@ export interface Recorded {
 const fixture = (name: string) => readFileSync(path.join(import.meta.dirname, 'fixtures', name), 'utf8');
 
 const VISTA_KEY = 'chave-vista';
+export const IMOB_TOKEN_S1 = 'token-de-conta-no-servidor-1';
 /** JWT de mentira (assinatura qualquer) com validade em 2030-01-01. */
 export const IMOB_TOKEN = `eyJhbGciOiJIUzI1NiJ9.${Buffer.from(JSON.stringify({ sub: 1, exp: 1893456000 })).toString('base64url')}.assinatura`;
 const VISTA_PROPS: Record<string, Record<string, unknown>> = {
@@ -272,6 +273,12 @@ export async function startFakeCrm() {
           if (body.login !== 'admin@imob' || body.password !== 'senha-do-crm')
             return json(res, 401, { message: 'Login ou senha inválidos.' });
           return json(res, 200, { status: true, data: { token: IMOB_TOKEN } });
+        }
+        case 'imobapi1': {
+          // Conta que fica no servidor 1: só ele aceita este token.
+          if (rec.headers['x-authorization'] !== `Bearer ${IMOB_TOKEN_S1}`)
+            return json(res, 401, { message: 'Token inválido.' });
+          return json(res, 200, { status: true });
         }
         case 'imob2': {
           if (rec.headers['x-authorization'] !== `Bearer ${IMOB_TOKEN}`)

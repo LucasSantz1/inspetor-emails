@@ -3,8 +3,9 @@
  *
  * - **API completa** (adicional pago do ImobiBrasil): `POST api1…/v1/app/account/login` com
  *   `{ login, password, manterLogin: true, origin: "API" }` (login e senha do acesso administrador
- *   do CRM) devolve um token. As rotas ficam em `https://api2.imobibrasil.app/v1/app/` e recebem
- *   o token no cabeçalho `X-Authorization: Bearer <token>`. Documentação: seu-dominio/api/v1/doc/.
+ *   do CRM) devolve um token. As rotas ficam no servidor da conta do cliente, que pode ser o 1
+ *   (`https://api1.imobibrasil.app/v1/app/`) ou o 2 (`https://api2.imobibrasil.app/v1/app/`), e
+ *   recebem o token no cabeçalho `X-Authorization: Bearer <token>`. Documentação: seu-dominio/api/v1/doc/.
  * - **XML dos portais** para buscar imóveis e **API de Integração de Leads** para cadastrar o
  *   remetente como lead (continuam valendo, com ou sem a API completa).
  *
@@ -85,7 +86,23 @@ export async function imobibrasilLogin(http: HttpClient, login: string, password
   return { token, expiresAt: tokenExpiry(token) };
 }
 
-/* ---------------- pedidos à API (api2) ---------------- */
+/* ---------------- pedidos à API (servidor 1 ou 2) ---------------- */
+
+export type ImobibrasilServer = '1' | '2';
+
+/**
+ * Servidor escolhido na tela. Só "1" ou "2": o endereço nunca vem do usuário (sem SSRF).
+ * Sem escolha, vale o servidor 2 (o da documentação do ImobiBrasil).
+ */
+export function imobibrasilServer(ctx: ConnectorContext): ImobibrasilServer {
+  const v = ctx.settings.apiServer?.trim() || '2';
+  if (v !== '1' && v !== '2')
+    throw new CrmError('BAD_REQUEST', 'Servidor do ImobiBrasil inválido: escolha 1 ou 2.');
+  return v;
+}
+
+export const imobibrasilBase = (server: ImobibrasilServer) =>
+  server === '1' ? ENDPOINTS.imobibrasilApi1 : ENDPOINTS.imobibrasilApi2;
 
 /** Pedidos do último minuto por token (pelo resumo do token, nunca o token em si). */
 const recent = new Map<string, number[]>();
@@ -113,12 +130,12 @@ export interface ApiRequest {
   readonly body?: unknown;
 }
 
-/** Pedido autenticado a `https://api2.imobibrasil.app/v1/app/<rota>`. */
+/** Pedido autenticado a `https://api{1|2}.imobibrasil.app/v1/app/<rota>`, conforme o servidor da conta. */
 export async function imobibrasilApi(ctx: ConnectorContext, route: string, req: ApiRequest = {}) {
   const token = ctx.secrets.apiToken?.trim();
   if (!token) throw new CrmError('NOT_SUPPORTED', 'Gere o token da API do ImobiBrasil nas configurações.');
   if (!/^[\w\-/.]*$/.test(route)) throw new CrmError('BAD_REQUEST', 'Rota inválida.');
-  const url = new URL(route.replace(/^\/+/, ''), ENDPOINTS.imobibrasilApi);
+  const url = new URL(route.replace(/^\/+/, ''), imobibrasilBase(imobibrasilServer(ctx)));
   for (const [k, v] of Object.entries(req.query ?? {}))
     if (v !== undefined && v !== '') url.searchParams.set(k, String(v));
   countRequest(token);
@@ -135,7 +152,7 @@ export async function imobibrasilApi(ctx: ConnectorContext, route: string, req: 
   if (res.status === 401 || res.status === 403)
     throw new CrmError(
       'AUTH_FAILED',
-      'O ImobiBrasil recusou o token (vencido, trocado ou bloqueado). Gere um novo nas configurações.',
+      `O servidor ${imobibrasilServer(ctx)} do ImobiBrasil recusou o token. Confira se a sua conta é desse servidor (troque para o outro em “Servidor da sua conta”) ou gere um token novo.`,
     );
   return res;
 }
@@ -158,7 +175,7 @@ async function checkToken(ctx: ConnectorContext): Promise<string> {
   const until = exp
     ? ` (vale até ${new Date(exp).toLocaleDateString('pt-BR', { timeZone: 'America/Sao_Paulo' })})`
     : '';
-  return `Token da API aceito${until}`;
+  return `Token da API aceito no servidor ${imobibrasilServer(ctx)}${until}`;
 }
 
 /* ---------------- conector ---------------- */

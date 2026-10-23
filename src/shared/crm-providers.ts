@@ -109,6 +109,7 @@ export const CRM_PROVIDERS: readonly CrmProviderInfo[] = [
       },
       { key: 'apiToken', label: 'Token da API', kind: 'secret', hidden: true },
       { key: 'apiTokenExp', label: 'Validade do token', kind: 'text', hidden: true },
+      { key: 'apiServer', label: 'Servidor da conta (1 ou 2)', kind: 'text', hidden: true },
       { ...feedUrlField, required: false, help: `Opcional com o token. ${feedUrlField.help}` },
       propertyUrlField,
       {
