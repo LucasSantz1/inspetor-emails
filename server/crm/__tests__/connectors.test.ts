@@ -4,8 +4,8 @@ import { overrideEndpoints } from '../endpoints.js';
 import { handleCrmRequest } from '../handlers.js';
 import { createHttpClient } from '../http.js';
 import { clearFeedCache } from '../providers/feed.js';
-import { IMOB_TOKEN, IMOB_TOKEN_S1, startFakeCrm } from './fake-crm-server.js';
-import { resetImobibrasilCounters, tokenFromLogin } from '../providers/imobibrasil.js';
+import { IMOB_TOKEN, IMOB_TOKEN_S1, imobQuota, startFakeCrm } from './fake-crm-server.js';
+import { clearImobibrasilCache, resetImobibrasilCounters, tokenFromLogin } from '../providers/imobibrasil.js';
 
 const config: ServerConfig = {
   accessCode: 'codigo-de-teste-123',
@@ -166,7 +166,11 @@ describe('XML dos portais (ImobiBrasil, Kenlo, outros)', () => {
 });
 
 describe('ImobiBrasil: API completa com token', () => {
-  beforeEach(() => resetImobibrasilCounters());
+  beforeEach(() => {
+    resetImobibrasilCounters();
+    clearImobibrasilCache();
+    imobQuota.remaining = Infinity;
+  });
 
   it('gera o token com login e senha do CRM, no formato documentado', async () => {
     const r = await ok<{ token: string; expiresAt: number | null }>('imobibrasil-token', {
@@ -198,7 +202,7 @@ describe('ImobiBrasil: API completa com token', () => {
     const r = await ok<{ message: string }>('test', {
       connection: conn('imobibrasil', {}, { apiToken: IMOB_TOKEN }),
     });
-    expect(r.message).toBe('Token da API aceito no servidor 2 (vale até 31/12/2029).');
+    expect(r.message).toBe('Token da API aceito no servidor 2, conta ativa (vale até 31/12/2029).');
     const sent = fake.requests.find((q) => q.path.startsWith('/imob2'))!;
     expect(sent.headers['x-authorization']).toBe(`Bearer ${IMOB_TOKEN}`);
 
@@ -212,9 +216,9 @@ describe('ImobiBrasil: API completa com token', () => {
   it('usa o servidor da conta escolhido (1 ou 2); outro valor é recusado sem pedido', async () => {
     const s1 = conn('imobibrasil', { apiServer: '1' }, { apiToken: IMOB_TOKEN_S1 });
     expect((await ok<{ message: string }>('test', { connection: s1 })).message).toBe(
-      'Token da API aceito no servidor 1.',
+      'Token da API aceito no servidor 1, conta ativa.',
     );
-    expect(fake.requests.at(-1)!.path).toBe('/imobapi1/v1/app/');
+    expect(fake.requests.at(-1)!.path).toBe('/imobapi1/v1/app/account/status');
     expect(fake.requests.at(-1)!.headers['x-authorization']).toBe(`Bearer ${IMOB_TOKEN_S1}`);
 
     // mesma conta apontando para o servidor 2: o ImobiBrasil recusa e a mensagem diz o que fazer
@@ -244,6 +248,103 @@ describe('ImobiBrasil: API completa com token', () => {
     const r = await call('test', { connection });
     expect(r.body).toMatchObject({ ok: false, error: { code: 'RATE_LIMITED' } });
     expect(fake.requests.filter((q) => q.path.startsWith('/imob2'))).toHaveLength(18);
+  });
+
+  it('manda o token como pede o ImobiBrasil (X-Authorization) e como diz o api.json (token)', async () => {
+    await ok('test', { connection: conn('imobibrasil', {}, { apiToken: IMOB_TOKEN }) });
+    const sent = fake.requests.find((q) => q.path === '/imob2/v1/app/account/status')!;
+    expect(sent.headers['x-authorization']).toBe(`Bearer ${IMOB_TOKEN}`);
+    expect(sent.headers.token).toBe(IMOB_TOKEN);
+  });
+
+  it('busca imóveis pela API (lista + dados) quando não há XML', async () => {
+    const connection = conn(
+      'imobibrasil',
+      { propertyUrl: 'https://site.com/imovel/{codigo}' },
+      { apiToken: IMOB_TOKEN },
+    );
+    const r = await ok<{ properties: Record<string, unknown>[]; total: number }>('properties', {
+      connection,
+      query: { text: 'Centro', purpose: 'venda', minBedrooms: 2 },
+    });
+    expect(r.properties).toEqual([
+      expect.objectContaining({
+        code: 'AP-501',
+        title: 'Apartamento 2 dormitórios no Centro',
+        type: 'Apartamento',
+        purpose: 'venda',
+        salePrice: 420000,
+        bedrooms: 2,
+        neighborhood: 'Centro',
+        city: 'Jacareí',
+        url: 'https://site.com/imovel/AP-501',
+        description: 'Apartamento perto do centro, sacada.',
+      }),
+    ]);
+    const lista = fake.requests.find((q) => q.path === '/imob2/v1/app/imovel/lista')!;
+    expect(Object.fromEntries(lista.query)).toMatchObject({
+      status: 'ativo',
+      bairro: 'Centro',
+      per_page: '5',
+    });
+    expect(fake.requests.filter((q) => q.path.startsWith('/imob2/v1/app/imovel/dados/'))).toHaveLength(2);
+
+    // código → referência; cidade quando o bairro não acha; detalhes ficam em cache
+    fake.requests.length = 0;
+    const byCode = await ok<{ properties: { code: string }[] }>('properties', {
+      connection,
+      query: { text: 'CA-502' },
+    });
+    expect(byCode.properties.map((p) => p.code)).toEqual(['CA-502']);
+    expect(fake.requests.map((q) => q.path)).toEqual(['/imob2/v1/app/imovel/lista']);
+    const byCity = await ok<{ properties: unknown[] }>('properties', {
+      connection,
+      query: { text: 'Jacareí' },
+    });
+    expect(byCity.properties).toHaveLength(2);
+
+    const none = await ok<{ properties: unknown[] }>('properties', {
+      connection,
+      query: { text: 'Bairro X' },
+    });
+    expect(none.properties).toEqual([]);
+  });
+
+  it('com XML e token, a busca usa o XML (não gasta a cota da API)', async () => {
+    const r = await ok<{ properties: unknown[] }>('properties', {
+      connection: conn('imobibrasil', { feedUrl: `${fake.base}/feed/vrsync.xml` }, { apiToken: IMOB_TOKEN }),
+      query: { text: '' },
+    });
+    expect(r.properties.length).toBeGreaterThan(0);
+    expect(fake.requests.some((q) => q.path.startsWith('/imob2'))).toBe(false);
+  });
+
+  it('segue a cota do ImobiBrasil: X-RateLimit-Remaining 0 e 429 com Retry-After', async () => {
+    const connection = conn('imobibrasil', { apiLogin: 'admin@imob' }, { apiToken: IMOB_TOKEN });
+    imobQuota.remaining = 1;
+    await ok('test', { connection }); // última vaga: a resposta diz que sobrou 0
+    const paused = await call('test', { connection });
+    expect(paused.body).toMatchObject({ ok: false, error: { code: 'RATE_LIMITED' } });
+    expect(fake.requests.filter((q) => q.path.startsWith('/imob2'))).toHaveLength(1); // nem chegou a pedir
+
+    resetImobibrasilCounters();
+    imobQuota.remaining = 0;
+    const limited = await call('test', { connection });
+    expect(limited.body).toMatchObject({ ok: false, error: { code: 'RATE_LIMITED' } });
+    if (!limited.body.ok) expect(limited.body.error.message).toContain('37 segundos');
+    imobQuota.remaining = Infinity;
+    const again = await call('test', { connection });
+    expect(again.body).toMatchObject({ ok: false, error: { code: 'RATE_LIMITED' } }); // respeita o Retry-After
+  });
+
+  it('a cota é da conta: dois tokens do mesmo login dividem as 18 vagas', async () => {
+    const a = conn('imobibrasil', { apiLogin: 'admin@imob' }, { apiToken: IMOB_TOKEN });
+    for (let i = 0; i < 18; i++) await ok('test', { connection: a });
+    const other = conn('imobibrasil', { apiLogin: 'ADMIN@imob' }, { apiToken: `${IMOB_TOKEN}x` });
+    expect((await call('test', { connection: other })).body).toMatchObject({
+      ok: false,
+      error: { code: 'RATE_LIMITED' },
+    });
   });
 
   it('acha o token na resposta do login em formatos diferentes', () => {

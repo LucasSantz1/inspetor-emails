@@ -70,17 +70,33 @@ minutos em memória para as buscas seguintes serem instantâneas.
   no servidor): serve só para gerar o token. Quando o token é um JWT, a tela mostra a validade e avisa
   quando venceu.
 
-- **Rotas da API (clientes, imóveis, negócios…):** dependem da documentação em
-  `seu-dominio/api/v1/doc/`, que só abre para clientes. Assim que as rotas forem conferidas, a busca de
-  clientes e de imóveis passa a usar o token. Até lá, os imóveis vêm do XML.
-- **Imóveis:** peça ao suporte o link do XML de portais e cole em "Link do XML de imóveis".
+- **Rotas usadas** (conferidas no `api.json` da documentação, `seu-dominio/api/v1/doc/`). Toda resposta
+  vem como `{"status": true|false, "resultSet": …}`; em erro, o texto do ImobiBrasil aparece na tela.
+
+  | Para quê                | Rota                                                                                                 |
+  | ----------------------- | ---------------------------------------------------------------------------------------------------- |
+  | Testar conexão          | `GET /account/status` (`resultSet.statusConta`)                                                      |
+  | Buscar imóveis          | `GET /imovel/lista` (`status=ativo`, `referencia`, `bairro`, `cidade`, `valorMaxImovel`, `per_page`) |
+  | Detalhes de cada imóvel | `GET /imovel/dados/{codigoImovel}`                                                                   |
+
+  Cada busca faz 1 pedido da lista e 1 por imóvel (até 5), com os detalhes guardados 15 minutos. Com o
+  link do XML preenchido, a busca usa o XML (fotos e preços completos, sem gastar a cota).
+
+- **Cabeçalhos do token:** o app manda `X-Authorization: Bearer <token>` (orientação do ImobiBrasil) e
+  também `token: <token>`, que é como o `api.json` descreve cada rota.
+- **Cota:** 20 pedidos por minuto em janela deslizante de 60 s, **por cliente** (todos os tokens da conta
+  dividem as mesmas vagas). Ao estourar, a API responde 429 com `Retry-After`; as respostas trazem
+  `X-RateLimit-Limit` e `X-RateLimit-Remaining`. O Inspetor conta por conta (servidor + login), para em
+  18 e respeita o `Retry-After` e o `X-RateLimit-Remaining: 0`.
+- **Ainda não usado:** as rotas `/cliente/*` estão marcadas como _Deprecated_ na documentação; a busca de
+  clientes vai usar `/pessoa/lista`, cujos parâmetros ainda precisam ser conferidos. Negócios,
+  mensagens e webhooks ficam para depois.
+- **Imóveis pelo XML (opcional):** peça ao suporte o link do XML de portais e cole em "Link do XML de
+  imóveis".
 - **Leads:** a "API de Integração de Leads" do ImobiBrasil é liberada pelo suporte para parceiros. Com o
   token, o código de origem e o site cadastrado (opções avançadas), o cartão do e-mail mostra
   **Cadastrar lead no ImobiBrasil** quando o remetente não é encontrado. Envia nome, e-mail, a mensagem
   (assunto e começo do texto) e "E-mail" como captação.
-- O ImobiBrasil bloqueia o token acima de **20 pedidos por minuto** (só o suporte reativa). O servidor
-  do Inspetor conta os pedidos de cada token e faz uma pausa em 18 por minuto; além disso, só consulta
-  quando você abre um e-mail (espera 400 ms e guarda o resultado por endereço durante a sessão).
 
 ### Kenlo
 

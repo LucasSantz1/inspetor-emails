@@ -97,7 +97,7 @@ export const CRM_PROVIDERS: readonly CrmProviderInfo[] = [
     website: 'https://www.imobibrasil.com.br',
     howTo: [
       'API do ImobiBrasil: em “Token da API”, entre com o login e a senha do acesso administrador do CRM e clique em “Gerar token”. A senha serve só para gerar o token e não fica salva.',
-      'Imóveis: cole o link do XML que o ImobiBrasil envia para os portais (ZAP/Viva Real). Peça ao suporte se não souber.',
+      'Imóveis: com o token, a busca já usa a API (até 5 imóveis por busca). Se tiver o link do XML dos portais (ZAP/Viva Real), cole abaixo: a busca passa a usar o XML, com fotos e sem gastar a cota da API.',
       'Leads: nas opções avançadas, o token da “API de Integração de Leads”, o código de origem e o site cadastrado (fornecidos pelo ImobiBrasil).',
     ],
     fields: [
@@ -134,7 +134,7 @@ export const CRM_PROVIDERS: readonly CrmProviderInfo[] = [
         advanced: true,
       },
     ],
-    note: 'A API do ImobiBrasil é um adicional pago e aceita no máximo 20 pedidos por minuto; acima disso o token é bloqueado e só o suporte reativa. O app faz uma pausa antes de chegar no limite.',
+    note: 'A API do ImobiBrasil é um adicional pago e aceita 20 pedidos por minuto por conta (todos os tokens da conta dividem a mesma cota). O app faz uma pausa antes de chegar no limite e segue o tempo de espera que o ImobiBrasil informar.',
   },
   {
     id: 'kenlo',

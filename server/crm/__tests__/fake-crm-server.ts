@@ -49,6 +49,83 @@ const VISTA_PROPS: Record<string, Record<string, unknown>> = {
   },
 };
 
+/** Imóveis da conta no servidor 2, no formato do api.json do ImobiBrasil. */
+const IMOB_DADOS: Record<string, Record<string, unknown>> = {
+  '501': {
+    codigoImovel: 501,
+    referenciaImovel: 'AP-501',
+    finalidadeImovel: 'Venda',
+    descricaoTipoImovel: 'Apartamento',
+    dormitorios: 2,
+    suites: 1,
+    banheiros: 2,
+    garagem: 1,
+    valorEsperado: '420000.00',
+    descricaoImovel: '<p>Apartamento perto do centro, sacada.</p>',
+    seoTitulo: 'Apartamento 2 dormitórios no Centro',
+    bairro: 'Centro',
+    cidade: 'Jacareí',
+  },
+  '502': {
+    codigoImovel: 502,
+    referenciaImovel: 'CA-502',
+    finalidadeImovel: 'Locação',
+    descricaoTipoImovel: 'Casa',
+    dormitorios: 3,
+    valorEsperado: 2800,
+    bairro: 'Centro',
+    cidade: 'Jacareí',
+  },
+};
+
+/** Cota simulada: `imobQuota.remaining` vai a 0 e depois responde 429 com Retry-After. */
+export const imobQuota = { remaining: Infinity as number, retryAfter: 37 };
+
+function imobibrasilApi2(req: Recorded, res: http.ServerResponse) {
+  if (imobQuota.remaining <= 0) {
+    res.setHeader('Retry-After', String(imobQuota.retryAfter));
+    return json(res, 429, { status: false, message: 'Limite de requisições atingido.' });
+  }
+  if (Number.isFinite(imobQuota.remaining)) {
+    imobQuota.remaining--;
+    res.setHeader('X-RateLimit-Limit', '20');
+    res.setHeader('X-RateLimit-Remaining', String(imobQuota.remaining));
+  }
+  const path = req.path.replace(/^\/v1\/app/, '');
+  if (path === '/account/status') return json(res, 200, { status: true, resultSet: { statusConta: true } });
+  if (path === '/imovel/lista') {
+    const q = req.query;
+    let rows = Object.values(IMOB_DADOS);
+    if (q.get('referencia')) rows = rows.filter((r) => r.referenciaImovel === q.get('referencia'));
+    if (q.get('bairro')) rows = rows.filter((r) => r.bairro === q.get('bairro'));
+    if (q.get('cidade')) rows = rows.filter((r) => r.cidade === q.get('cidade'));
+    if (!rows.length) return json(res, 400, { status: false, resultSet: 'Nenhum imóvel encontrado' });
+    return json(res, 200, {
+      status: true,
+      resultSet: {
+        page: 1,
+        total_pages: 1,
+        per_page: Number(q.get('per_page') ?? 10),
+        total_items: rows.length,
+        total_data: rows.length,
+        data: rows.map((r) => ({
+          codigoImovel: r.codigoImovel,
+          referenciaImovel: r.referenciaImovel,
+          statusImovel: true,
+        })),
+      },
+    });
+  }
+  const dados = /^\/imovel\/dados\/(\d+)$/.exec(path);
+  if (dados) {
+    const r = IMOB_DADOS[dados[1]!];
+    return r
+      ? json(res, 200, { status: true, resultSet: r })
+      : json(res, 400, { status: false, resultSet: 'Código do imóvel inválido' });
+  }
+  return json(res, 404, { status: false, resultSet: 'Rota não encontrada' });
+}
+
 function json(res: http.ServerResponse, status: number, body: unknown, gzip = false) {
   const data = Buffer.from(JSON.stringify(body));
   res.statusCode = status;
@@ -282,8 +359,8 @@ export async function startFakeCrm() {
         }
         case 'imob2': {
           if (rec.headers['x-authorization'] !== `Bearer ${IMOB_TOKEN}`)
-            return json(res, 401, { message: 'Token inválido.' });
-          return json(res, 200, { status: true });
+            return json(res, 401, { status: false, resultSet: 'Você não tem permissão' });
+          return imobibrasilApi2(sub, res);
         }
         case 'leads': {
           if (rec.headers.token !== 'tok-lead')

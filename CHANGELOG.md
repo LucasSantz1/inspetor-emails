@@ -8,6 +8,33 @@ sem aviso.
 
 Próximos passos na [ROADMAP.md](ROADMAP.md) (R0 · Uso em casa).
 
+## [0.17.0] · 2026-10-23
+
+Ajustes pela documentação da API do ImobiBrasil (`api.json`, enviada pelo dono do produto).
+
+### Adicionado
+
+- **Busca de imóveis pela API do ImobiBrasil** quando não há XML: `GET /imovel/lista` (ativos, por
+  referência, bairro ou cidade e valor máximo) e `GET /imovel/dados/{codigoImovel}` para os detalhes
+  (título, tipo, finalidade, valor, dormitórios, suítes, banheiros, vagas, bairro, cidade e
+  descrição). Até 5 imóveis por busca; detalhes guardados 15 minutos.
+- "Testar conexão" usa `GET /account/status` e avisa se a conta estiver inativa.
+
+### Mudado
+
+- O token também vai no cabeçalho `token`, como o `api.json` descreve, além de
+  `X-Authorization: Bearer`.
+- Erros da API mostram o texto do ImobiBrasil (`{"status": false, "resultSet": "…"}`); "nenhum
+  encontrado" vira lista vazia, não erro.
+- Com XML e token, a busca de imóveis usa o XML (fotos e sem gastar a cota).
+
+### Segurança
+
+- Cota contada **por conta** (servidor + login), como a documentação define: todos os tokens da
+  mesma conta dividem as 20 vagas por minuto. O app respeita `Retry-After` (429) e
+  `X-RateLimit-Remaining: 0`, e diz quantos segundos esperar.
+- Rotas montadas só com caracteres seguros (sem `..`), sempre no servidor 1 ou 2 fixo no código.
+
 ## [0.16.1] · 2026-10-23
 
 ### Adicionado
