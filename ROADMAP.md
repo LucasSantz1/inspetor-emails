@@ -48,9 +48,10 @@ critério medido.
 
 - [x] Caixa contato@ da equipe com responsável, status e aviso de resposta em duplicidade (PRD-02), notas internas com menções (PRD-03), tema da empresa definido pelo administrador (PLT-16), política que exige o cofre com relatório (SEC-10) — Sprint 8, versão 0.22.0 ([ADR-0015](docs/adr/0015-caixa-da-equipe-tema-e-politica.md))
 
-Próximo: Sprint 9 — conhecer quem escreve no servidor (histórico do remetente e selo de confiança
-para a equipe toda), inspeção de anexos e QR Code em PDF (SEG-07), monitoramento de erros
-(GlitchTip) e a base do e-mail marketing: contatos com base legal da LGPD e descadastro em um clique.
+Próximo: Sprint 9 — conhecer quem escreve, agora no servidor e para a equipe toda (histórico do
+remetente e selo de confiança, SEG-05 e SEG-06), erros agrupados no GlitchTip (PLT-11) e a base do
+e-mail marketing: contatos e listas com a base legal da LGPD (MKT-01). Depois, a Sprint 10: anexos e
+QR Code em PDF inspecionados (SEG-07, SEG-08) e descadastro em um clique (MKT-03).
 
 ## R2 · Versão 1.0
 
