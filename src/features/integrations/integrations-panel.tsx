@@ -1,4 +1,4 @@
-import { useMemo, useState } from 'react';
+import { useEffect, useMemo, useState } from 'react';
 import { toast } from 'sonner';
 import {
   ArrowLeftIcon,
@@ -218,7 +218,9 @@ type TestState =
   | { status: 'idle' }
   | { status: 'testing' }
   | { status: 'ok'; message: string }
-  | { status: 'error'; message: string };
+  | { status: 'error'; message: string }
+  /** Token gerado e salvo, mas o teste logo depois não passou: aviso, não erro. */
+  | { status: 'warn'; message: string };
 
 /** Para quem usa o CRM da empresa sem configurar (corretor, gestor, auditor). */
 function ReadOnlyIntegration({
@@ -276,6 +278,13 @@ function EditableProviderForm({
   const [label, setLabel] = useState(integration?.label ?? provider.name);
   const [values, setValues] = useState<Record<string, string>>(() => ({ ...(integration?.settings ?? {}) }));
   const [testState, setTestState] = useState<TestState>({ status: 'idle' });
+  // Aviso deixado ao salvar um token gerado: a tela reabre como a integração salva e mostra aqui.
+  const notice = useIntegrationsStore((s) => s.tokenNotice);
+  useEffect(() => {
+    if (!notice || notice.id !== integration?.id) return;
+    setTestState({ status: 'warn', message: notice.message });
+    useIntegrationsStore.setState({ tokenNotice: null });
+  }, [notice, integration?.id]);
   const [saving, setSaving] = useState(false);
   const [confirmRemove, setConfirmRemove] = useState(false);
   /** Segredos que a pessoa removeu na tela (ex.: o token da API). */
@@ -285,7 +294,7 @@ function EditableProviderForm({
   const advanced = provider.fields.filter((f) => f.advanced && !f.hidden);
   const advancedFilled = advanced.some((f) => values[f.key] || integration?.secretKeys.includes(f.key));
 
-  const input = (patch: Record<string, string> = {}) => {
+  const input = (patch: Record<string, string> = {}, clear: readonly string[] = []) => {
     const settings: Record<string, string> = {};
     const secrets: Record<string, string> = {};
     for (const f of provider.fields) {
@@ -293,7 +302,7 @@ function EditableProviderForm({
       if (f.kind === 'secret') secrets[f.key] = v;
       else settings[f.key] = v;
     }
-    const clearSecrets = clearedToken && !patch.apiToken ? ['apiToken'] : [];
+    const clearSecrets = [...(clearedToken && !patch.apiToken ? ['apiToken'] : []), ...clear];
     return { provider: provider.id, label, settings, secrets, clearSecrets };
   };
 
@@ -303,24 +312,56 @@ function EditableProviderForm({
       !(values[f.key]?.trim() || (f.kind === 'secret' && integration?.secretKeys.includes(f.key))),
   );
 
-  const runTest = async (patch: Record<string, string> = {}) => {
+  /** Testa; devolve `null` se passou ou a mensagem do problema. */
+  const runTest = async (
+    patch: Record<string, string> = {},
+    clear: readonly string[] = [],
+  ): Promise<string | null> => {
     setTestState({ status: 'testing' });
     try {
-      const r = await test(input(patch), integration?.id);
+      const r = await test(input(patch, clear), integration?.id);
       setTestState({ status: 'ok', message: r.message });
-      return true;
+      return null;
     } catch (e) {
-      setTestState({ status: 'error', message: e instanceof Error ? e.message : String(e) });
-      return false;
+      const message = e instanceof Error ? e.message : String(e);
+      setTestState({ status: 'error', message });
+      return message;
     }
   };
 
-  const onSave = async (patch: Record<string, string> = {}) => {
+  /**
+   * Salva. Com `fromToken` (token recém-gerado pelo ImobiBrasil), salva sempre: o login acabou de
+   * devolver o token, então ele vale; o resultado do teste aparece como aviso, sem perguntar nada.
+   */
+  const onSave = async (
+    patch: Record<string, string> = {},
+    opts: { fromToken?: boolean; clear?: readonly string[] } = {},
+  ) => {
     setSaving(true);
     try {
-      const passed = (testState.status === 'ok' && !Object.keys(patch).length) || (await runTest(patch));
-      if (!passed && !window.confirm('O teste falhou. Salvar mesmo assim?')) return;
-      const saved = await save(input(patch), integration?.id);
+      const problem =
+        testState.status === 'ok' && !Object.keys(patch).length && !opts.clear?.length
+          ? null
+          : await runTest(patch, opts.clear);
+      const passed = problem === null;
+      if (!passed && !opts.fromToken && !window.confirm('O teste falhou. Salvar mesmo assim?')) return;
+      let saved;
+      try {
+        saved = await save(input(patch, opts.clear), integration?.id);
+      } catch (e) {
+        // O token foi gerado; o que falhou foi guardar. Não é "erro ao gerar".
+        if (!opts.fromToken) throw e;
+        toast.error('O token foi gerado, mas não deu para salvar', {
+          description: `${e instanceof Error ? e.message : String(e)} Clique em “Salvar” para tentar de novo.`,
+        });
+        return;
+      }
+      if (!passed) {
+        const message = `Token gerado e salvo. O teste feito logo depois não passou: ${problem}`;
+        setTestState({ status: 'warn', message });
+        // Na primeira vez a tela reabre já como a integração salva: o aviso vai junto.
+        if (!integration) useIntegrationsStore.setState({ tokenNotice: { id: saved.id, message } });
+      }
       setClearedToken(false);
       // Limpa os segredos digitados: a partir daqui ficam só cifrados (no navegador ou no servidor).
       setValues((v) =>
@@ -328,9 +369,14 @@ function EditableProviderForm({
           Object.entries(v).filter(([k]) => provider.fields.find((f) => f.key === k)?.kind !== 'secret'),
         ),
       );
-      toast.success(`${saved.label} conectado`, {
-        description: 'Abra um e-mail para ver o cliente e buscar imóveis.',
-      });
+      if (passed)
+        toast.success(`${saved.label} conectado`, {
+          description: 'Abra um e-mail para ver o cliente e buscar imóveis.',
+        });
+      else
+        toast.warning('Token gerado e salvo', {
+          description: 'O teste de conexão não passou agora (veja a mensagem na tela). O token foi guardado.',
+        });
     } finally {
       setSaving(false);
     }
@@ -406,7 +452,8 @@ function EditableProviderForm({
               setValue={setValue}
               cleared={clearedToken}
               setCleared={setClearedToken}
-              onGenerated={(patch) => onSave(patch)}
+              onGenerated={(patch, clear) => onSave(patch, { fromToken: true, clear })}
+              onSaveOption={(patch, clear) => onSave(patch, { clear })}
             />
           )}
           {basic.map((f) => (
@@ -441,6 +488,14 @@ function EditableProviderForm({
               className="risk-ok flex items-center gap-2 rounded-md bg-(--cs) px-3 py-2 text-sm"
             >
               <CheckCircle2Icon className="size-4 text-(--ci)" /> {testState.message}
+            </p>
+          )}
+          {testState.status === 'warn' && (
+            <p
+              role="status"
+              className="risk-atencao flex items-start gap-2 rounded-md bg-(--cs) px-3 py-2 text-sm"
+            >
+              <TriangleAlertIcon className="mt-0.5 size-4 shrink-0 text-(--ci)" /> {testState.message}
             </p>
           )}
           {testState.status === 'error' && (

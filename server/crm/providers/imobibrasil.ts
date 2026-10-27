@@ -264,15 +264,30 @@ function waitMessage(seconds: number) {
   return `Pausa de segurança: o ImobiBrasil aceita 20 pedidos por minuto por conta. Tente de novo em ${s} segundo${s === 1 ? '' : 's'}.`;
 }
 
-function takeSlot(key: string, now = Date.now()) {
-  const until = blockedUntil.get(key) ?? 0;
-  if (until > now) throw new CrmError('RATE_LIMITED', waitMessage((until - now) / 1000));
-  const list = (recent.get(key) ?? []).filter((t) => now - t < 60_000);
-  if (list.length >= IMOBIBRASIL_MAX_PER_MINUTE)
-    throw new CrmError('RATE_LIMITED', waitMessage((list[0]! + 60_000 - now) / 1000));
-  list.push(now);
-  if (recent.size > 5000) recent.clear();
-  recent.set(key, list);
+/** Quanto o pedido espera por uma vaga na cota antes de desistir (o resto da tela não trava). */
+export const QUOTA_WAIT_MS = 10_000;
+const sleep = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms));
+
+/**
+ * Pega uma vaga da cota. Se a próxima vaga abre em poucos segundos, espera por ela em vez de dar
+ * erro (antes, abrir vários e-mails seguidos fazia a integração "cair" por alguns segundos).
+ */
+async function takeSlot(key: string, maxWaitMs = QUOTA_WAIT_MS): Promise<void> {
+  const deadline = Date.now() + maxWaitMs;
+  for (;;) {
+    const now = Date.now();
+    const until = blockedUntil.get(key) ?? 0;
+    const list = (recent.get(key) ?? []).filter((t) => now - t < 60_000);
+    const freeAt = Math.max(until, list.length >= IMOBIBRASIL_MAX_PER_MINUTE ? list[0]! + 60_000 : 0);
+    if (freeAt <= now) {
+      list.push(now);
+      if (recent.size > 5000) recent.clear();
+      recent.set(key, list);
+      return;
+    }
+    if (freeAt > deadline) throw new CrmError('RATE_LIMITED', waitMessage((freeAt - now) / 1000));
+    await sleep(Math.min(freeAt - now + 25, 1_000));
+  }
 }
 
 /** Segue os cabeçalhos de cota da resposta (429 com Retry-After, ou nenhuma vaga sobrando). */
@@ -293,6 +308,7 @@ function followQuota(key: string, res: HttpResponse, now = Date.now()) {
 export function resetImobibrasilCounters() {
   recent.clear();
   blockedUntil.clear();
+  lastRenewal.clear();
 }
 
 export interface ApiRequest {
@@ -313,32 +329,89 @@ interface Envelope {
  * O token vai em `X-Authorization: Bearer <token>` (orientação do ImobiBrasil) e também no cabeçalho
  * `token`, que é como a documentação da API (api.json) descreve cada rota.
  */
+/** Token em uso: o renovado neste pedido, se houve, senão o guardado. */
+const currentToken = (ctx: ConnectorContext) =>
+  ctx.session?.renewed?.apiToken ?? ctx.secrets.apiToken?.trim();
+
+/** Falhas passageiras de rede ou do servidor do ImobiBrasil: vale tentar de novo uma vez. */
+const TRANSIENT_STATUS = new Set([502, 503, 504]);
+const isTransient = (e: unknown) =>
+  e instanceof CrmError && (e.code === 'CONNECTION_FAILED' || e.code === 'TIMEOUT');
+
+/** Última renovação automática por conta (evita pedir login a cada pedido se o problema é outro). */
+const lastRenewal = new Map<string, number>();
+
+/**
+ * Renova o token com o login e a senha do CRM, quando o administrador deixou guardar a senha
+ * ("renovar sozinho"). No máximo uma vez a cada 5 minutos por conta.
+ */
+async function renewToken(ctx: ConnectorContext, key: string): Promise<string | null> {
+  const login = ctx.settings.apiLogin?.trim();
+  const password = ctx.secrets.apiPassword;
+  if (!login || !password || !ctx.session) return null;
+  const now = Date.now();
+  if (now - (lastRenewal.get(key) ?? 0) < 5 * 60_000) return null;
+  lastRenewal.set(key, now);
+  const { token, expiresAt } = await imobibrasilLogin(ctx.http, login, password);
+  ctx.session.renewed = { apiToken: token, apiTokenExp: expiresAt ? String(expiresAt) : '' };
+  return token;
+}
+
 export async function imobibrasilApi(ctx: ConnectorContext, route: string, req: ApiRequest = {}) {
-  const token = ctx.secrets.apiToken?.trim();
+  let token = currentToken(ctx);
   if (!token) throw new CrmError('NOT_SUPPORTED', 'Gere o token da API do ImobiBrasil nas configurações.');
   if (!/^[\w\-/.]*$/.test(route) || route.includes('..')) throw new CrmError('BAD_REQUEST', 'Rota inválida.');
   const url = new URL(route.replace(/^\/+/, ''), imobibrasilBase(imobibrasilServer(ctx)));
   for (const [k, v] of Object.entries(req.query ?? {}))
     if (v !== undefined && v !== '') url.searchParams.set(k, String(v));
-  const key = quotaKey(ctx, token);
-  takeSlot(key);
-  const res = await ctx.http(url.toString(), {
-    method: req.method ?? 'GET',
-    fixedHost: true,
-    headers: {
-      Accept: 'application/json',
-      'X-Authorization': `Bearer ${token}`,
-      token,
-      ...(req.body === undefined ? {} : { 'Content-Type': 'application/json' }),
-    },
-    body: req.body === undefined ? undefined : JSON.stringify(req.body),
-  });
-  followQuota(key, res);
-  if (res.status === 401 || res.status === 403)
+  const key = quotaKey(ctx, ctx.secrets.apiToken?.trim() ?? token);
+  const method = req.method ?? 'GET';
+  const send = async (t: string) => {
+    await takeSlot(key);
+    const res = await ctx.http(url.toString(), {
+      method,
+      fixedHost: true,
+      headers: {
+        Accept: 'application/json',
+        'X-Authorization': `Bearer ${t}`,
+        token: t,
+        ...(req.body === undefined ? {} : { 'Content-Type': 'application/json' }),
+      },
+      body: req.body === undefined ? undefined : JSON.stringify(req.body),
+    });
+    followQuota(key, res);
+    return res;
+  };
+  // Leitura (GET) que falhou por rede ou por 502/503/504: uma segunda tentativa, 1 s depois.
+  // Gravação (POST) não repete sozinha, para não cadastrar o mesmo cliente duas vezes.
+  let res: HttpResponse;
+  try {
+    res = await send(token);
+    if (method === 'GET' && TRANSIENT_STATUS.has(res.status)) {
+      await sleep(1_000);
+      res = await send(token);
+    }
+  } catch (e) {
+    if (method !== 'GET' || !isTransient(e)) throw e;
+    await sleep(1_000);
+    res = await send(token);
+  }
+  if (res.status === 401 || res.status === 403) {
+    const renewed = await renewToken(ctx, key).catch(() => null);
+    if (renewed) {
+      token = renewed;
+      res = await send(token);
+    }
+  }
+  if (res.status === 401 || res.status === 403) {
+    const exp = tokenExpiry(token);
     throw new CrmError(
       'AUTH_FAILED',
-      `O servidor ${imobibrasilServer(ctx)} do ImobiBrasil recusou o token. Confira se a sua conta é desse servidor (troque para o outro em “Servidor da sua conta”) ou gere um token novo.`,
+      exp !== null && exp <= Date.now()
+        ? 'O token da API do ImobiBrasil venceu. Gere um novo nas configurações (ou ligue “Renovar sozinho”).'
+        : `O servidor ${imobibrasilServer(ctx)} do ImobiBrasil recusou o token. Confira se a sua conta é desse servidor (troque para o outro em “Servidor da sua conta”) ou gere um token novo.`,
     );
+  }
   return res;
 }
 
@@ -385,14 +458,46 @@ async function imobibrasilCall(
 
 /** Confere o token na rota da documentação `GET /account/status` (`resultSet.statusConta`). */
 async function checkToken(ctx: ConnectorContext): Promise<string> {
-  const token = ctx.secrets.apiToken!.trim();
+  const token = currentToken(ctx)!;
   const exp = tokenExpiry(token);
-  if (exp !== null && exp <= Date.now())
+  if (exp !== null && exp <= Date.now() && !(ctx.settings.apiLogin && ctx.secrets.apiPassword))
     throw new CrmError(
       'AUTH_FAILED',
       'O token da API do ImobiBrasil venceu. Gere um novo nas configurações.',
     );
-  const status = (await imobibrasilGet(ctx, 'account/status')) as { statusConta?: unknown } | undefined;
+  let status: { statusConta?: unknown } | undefined;
+  try {
+    status = (await imobibrasilGet(ctx, 'account/status')) as typeof status;
+  } catch (e) {
+    // Algumas contas não liberam a rota de status: se a lista de imóveis responde, o token vale.
+    if (!(e instanceof CrmError) || (e.code !== 'BAD_RESPONSE' && e.code !== 'AUTH_FAILED')) throw e;
+    try {
+      await imobibrasilGet(ctx, 'imovel/lista', { page: 1, per_page: 1 });
+    } catch (e2) {
+      if (e2 instanceof CrmError && e2.code === 'AUTH_FAILED') {
+        // Será a conta do outro servidor? Testa lá antes de dizer que o token não vale.
+        const other = imobibrasilServer(ctx) === '1' ? '2' : '1';
+        const there = await imobibrasilGet(
+          { ...ctx, settings: { ...ctx.settings, apiServer: other } },
+          'imovel/lista',
+          { page: 1, per_page: 1 },
+        ).then(
+          () => true,
+          () => false,
+        );
+        if (there)
+          throw new CrmError(
+            'AUTH_FAILED',
+            `O token é válido, mas a sua conta fica no servidor ${other} do ImobiBrasil. Troque em “Servidor da sua conta” e salve.`,
+          );
+      }
+      throw e2;
+    }
+    const until = exp
+      ? ` (vale até ${new Date(exp).toLocaleDateString('pt-BR', { timeZone: 'America/Sao_Paulo' })})`
+      : '';
+    return `Token da API aceito no servidor ${imobibrasilServer(ctx)}${until}`;
+  }
   if (status?.statusConta === false)
     throw new CrmError(
       'AUTH_FAILED',
@@ -406,8 +511,11 @@ async function checkToken(ctx: ConnectorContext): Promise<string> {
 
 /* ---------------- imóveis pela API ---------------- */
 
-/** Até 5 imóveis com detalhes por busca: 1 pedido da lista + 1 por imóvel (cota de 20/minuto). */
-const API_SEARCH_MAX = 5;
+/**
+ * Imóveis com detalhes por busca: 1 pedido da lista + 1 por imóvel (cota de 20/minuto). Os detalhes
+ * ficam guardados por 15 minutos, então buscas seguidas quase não gastam cota.
+ */
+const API_SEARCH_MAX = 8;
 const detailsCache = new TtlCache<CrmProperty | null>(15 * 60_000, 500);
 
 export function clearImobibrasilCache() {
@@ -421,11 +529,64 @@ function purposeOf(finalidade: string | undefined): PropertyPurpose | undefined 
   return sale && rent ? 'venda-aluguel' : sale ? 'venda' : rent ? 'aluguel' : undefined;
 }
 
-/** `GET /imovel/dados/{codigoImovel}` → formato comum. Campos conforme o api.json do ImobiBrasil. */
+/** O api.json declara `endereco` e `area` como "array": aceita lista (pega o primeiro) ou objeto. */
+function one(v: unknown): Record<string, unknown> {
+  const item = Array.isArray(v) ? v[0] : v;
+  return item && typeof item === 'object' ? (item as Record<string, unknown>) : {};
+}
+
+const positive = (n: number | undefined) => (n !== undefined && n > 0 ? n : undefined);
+
+/** `area.privativa` etc. são listas de `{ valor, tipo }` ("120,50" e "m²"); fica o primeiro número. */
+function areaOf(area: unknown): number | undefined {
+  const a = one(area);
+  for (const kind of ['privativa', 'construida', 'total', 'terreno']) {
+    const list = Array.isArray(a[kind]) ? (a[kind] as unknown[]) : a[kind] ? [a[kind]] : [];
+    for (const item of list) {
+      const n = positive(
+        toNumber(typeof item === 'object' && item ? (item as { valor?: unknown }).valor : item),
+      );
+      if (n) return n;
+    }
+  }
+  return undefined;
+}
+
+/** Foto de destaque (ou a primeira) de `imagens: [{ url, destaque }]`. */
+function photoOf(imagens: unknown): string | undefined {
+  const list = (Array.isArray(imagens) ? imagens : []).filter(
+    (i): i is Record<string, unknown> => !!i && typeof i === 'object',
+  );
+  const main = list.find((i) => i.destaque === true || i.destaque === 'true' || i.destaque === 1) ?? list[0];
+  return safeHttpUrl(main?.url);
+}
+
+/** O `seoURL` pode vir só com o caminho: completa com o domínio do link do site, se houver. */
+function urlOf(seoUrl: unknown, template: string | undefined, code: string): string | undefined {
+  const fromTemplate = fillPropertyUrl(template, code);
+  if (fromTemplate) return fromTemplate;
+  const absolute = safeHttpUrl(seoUrl);
+  if (absolute) return absolute;
+  const path = toText(seoUrl);
+  if (!path || !template) return undefined;
+  try {
+    return safeHttpUrl(new URL(path, new URL(template.replace('{codigo}', code)).origin).toString());
+  } catch {
+    return undefined;
+  }
+}
+
+/**
+ * `GET /imovel/dados/{codigoImovel}` → formato comum, com os mesmos campos do XML dos portais:
+ * foto de destaque, preço, bairro e cidade (em `endereco`), área (em `area.privativa`…),
+ * dormitórios, suítes, banheiros, vagas, título e link. Campos conforme o api.json do ImobiBrasil.
+ */
 export function toImobibrasilProperty(r: Record<string, unknown>, urlTemplate?: string): CrmProperty {
   const code = toText(r.referenciaImovel) ?? toText(r.codigoImovel) ?? '';
   const purpose = purposeOf(toText(r.finalidadeImovel));
-  const price = toNumber(r.valorEsperado);
+  const price = positive(toNumber(r.valorEsperado));
+  const end = one(r.endereco);
+  const street = [toText(end.logradouro), toText(end.numero)].filter(Boolean).join(', ');
   const base: Omit<CrmProperty, 'title'> = compact({
     id: toText(r.codigoImovel) ?? code,
     code,
@@ -433,16 +594,18 @@ export function toImobibrasilProperty(r: Record<string, unknown>, urlTemplate?: 
     purpose,
     salePrice: purpose === 'aluguel' ? undefined : price,
     rentPrice: purpose === 'aluguel' ? price : undefined,
-    neighborhood: toText(pickFirst(r, 'bairro', 'bairroImovel', 'endereco.bairro')),
-    city: toText(pickFirst(r, 'cidade', 'cidadeImovel', 'endereco.cidade')),
-    state: toText(pickFirst(r, 'estado', 'uf', 'endereco.estado')),
-    bedrooms: toNumber(r.dormitorios),
-    suites: toNumber(r.suites),
-    bathrooms: toNumber(r.banheiros),
-    parking: toNumber(r.garagem),
-    area: toNumber(pickFirst(r, 'areaUtil', 'areaPrivativa', 'area')),
-    url: fillPropertyUrl(urlTemplate, code) ?? safeHttpUrl(r.seoURL),
-    description: shortDescription(r.descricaoImovel),
+    neighborhood: toText(end.bairro) ?? toText(pickFirst(r, 'bairro', 'bairroImovel')),
+    city: toText(end.cidade) ?? toText(pickFirst(r, 'cidade', 'cidadeImovel')),
+    state: toText(end.estado) ?? toText(pickFirst(r, 'estado', 'uf')),
+    address: street || undefined,
+    bedrooms: positive(toNumber(r.dormitorios)),
+    suites: positive(toNumber(r.suites)),
+    bathrooms: positive(toNumber(r.banheiros)),
+    parking: positive(toNumber(r.garagem)),
+    area: areaOf(r.area) ?? positive(toNumber(pickFirst(r, 'areaUtil', 'areaPrivativa'))),
+    photo: photoOf(r.imagens),
+    url: urlOf(r.seoURL, urlTemplate, code),
+    description: shortDescription(r.descricaoImovel ?? r.seoDescricao),
   });
   return { ...base, title: toText(r.seoTitulo) ?? fallbackTitle(base) };
 }

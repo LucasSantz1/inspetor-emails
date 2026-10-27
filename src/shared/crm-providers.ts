@@ -96,8 +96,8 @@ export const CRM_PROVIDERS: readonly CrmProviderInfo[] = [
       'Busca imóveis pelo XML dos portais e cadastra o remetente do e-mail como cliente pela API (token gerado com o login do CRM).',
     website: 'https://www.imobibrasil.com.br',
     howTo: [
-      'API do ImobiBrasil: em “Token da API”, entre com o login e a senha do acesso administrador do CRM e clique em “Gerar token”. A senha serve só para gerar o token e não fica salva.',
-      'Imóveis: com o token, a busca já usa a API (até 5 imóveis por busca). Se tiver o link do XML dos portais (ZAP/Viva Real), cole abaixo: a busca passa a usar o XML, com fotos e sem gastar a cota da API.',
+      'API do ImobiBrasil: em “Token da API”, entre com o login e a senha do acesso administrador do CRM e clique em “Gerar token”. A senha serve só para gerar o token; ela fica guardada (cifrada) apenas se você marcar “Renovar sozinho quando vencer”.',
+      'Imóveis: com o token, a busca já usa a API (até 8 imóveis por busca, com foto, endereço, área e link, como no XML). Se tiver o link do XML dos portais (ZAP/Viva Real), cole abaixo: a busca passa a usar o XML, sem gastar a cota da API.',
       'Leads: com o token, o botão “Cadastrar cliente” no e-mail cadastra o remetente como cliente no CRM (nome, e-mail e origem “E-mail”; tipo de pessoa e telefone opcionais). Sem o token, use a “API de Integração de Leads” nas opções avançadas.',
     ],
     fields: [
@@ -108,6 +108,11 @@ export const CRM_PROVIDERS: readonly CrmProviderInfo[] = [
         hidden: true,
       },
       { key: 'apiToken', label: 'Token da API', kind: 'secret', hidden: true },
+      /**
+       * Opcional ("Renovar sozinho"): a senha do CRM fica guardada cifrada e o app gera um token novo
+       * quando o atual vence ou é recusado. Sem ela, a senha só passa no pedido de gerar o token.
+       */
+      { key: 'apiPassword', label: 'Senha do CRM (renovar sozinho)', kind: 'secret', hidden: true },
       { key: 'apiTokenExp', label: 'Validade do token', kind: 'text', hidden: true },
       { key: 'apiServer', label: 'Servidor da conta (1 ou 2)', kind: 'text', hidden: true },
       { ...feedUrlField, required: false, help: `Opcional com o token. ${feedUrlField.help}` },

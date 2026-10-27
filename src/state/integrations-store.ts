@@ -1,7 +1,7 @@
 import { toast } from 'sonner';
 import { create } from 'zustand';
 import { useSettingsStore } from './settings-store';
-import type { CrmConnection, CrmResponses } from '@/shared/crm-api';
+import type { CrmConnection, CrmOperation, CrmRequest, CrmResponses } from '@/shared/crm-api';
 import {
   findProvider,
   type CrmCapability,
@@ -10,7 +10,7 @@ import {
   type LeadInput,
   type PropertyQuery,
 } from '@/shared/crm-providers';
-import { callCrm } from '@/services/crm/crm-client';
+import { callCrm, type RenewedToken } from '@/services/crm/crm-client';
 import { MailApiError } from '@/services/mail/api-client';
 import {
   integrationRepository,
@@ -101,6 +101,8 @@ interface IntegrationsState {
   propertyTarget: PropertyTarget | null;
   /** Token recém-gerado, mostrado na tela até a pessoa ocultar (só na memória desta aba). */
   freshToken: string | null;
+  /** Aviso do último teste depois de salvar um token gerado (a tela da integração reabre ao salvar). */
+  tokenNotice: { readonly id: string; readonly message: string } | null;
 
   load(): Promise<void>;
   save(input: IntegrationInput, id?: string): Promise<Integration>;
@@ -161,12 +163,35 @@ export function createIntegrationsStore(repo: IntegrationRepository = integratio
     };
   }
 
-  return create<IntegrationsState>()((set, get) => ({
+  /**
+   * Integração deste navegador cujo token o servidor renovou: guarda o novo cifrado aqui. (A da
+   * empresa é guardada no próprio servidor; o token nem chega ao navegador.)
+   */
+  async function keepRenewed(integration: Integration, renewed: RenewedToken) {
+    if (integration.company) return;
+    const saved = await repo.saveIntegration(
+      {
+        provider: integration.provider,
+        label: integration.label,
+        settings: { ...integration.settings, apiTokenExp: renewed.apiTokenExp },
+        secrets: { apiToken: renewed.apiToken },
+      },
+      integration.id,
+    );
+    store.setState((s) => ({
+      integrations: s.integrations.map((i) => (i.id === saved.id ? { ...saved } : i)),
+    }));
+  }
+  const crmFor = <Op extends CrmOperation>(integration: Integration, op: Op, body: CrmRequest<Op>) =>
+    callCrm(op, body, fetch, (renewed) => void keepRenewed(integration, renewed).catch(() => undefined));
+
+  const store = create<IntegrationsState>()((set, get) => ({
     integrations: [],
     loaded: false,
     selection: null,
     propertyTarget: null,
     freshToken: null,
+    tokenNotice: null,
 
     async load() {
       let local: Integration[] = [];
@@ -312,7 +337,7 @@ export function createIntegrationsStore(repo: IntegrationRepository = integratio
       const results = await Promise.all(
         searched.map(async (integration) => {
           try {
-            const { contacts } = await callCrm('contacts', {
+            const { contacts } = await crmFor(integration, 'contacts', {
               connection: await connectionOf(integration),
               query,
             });
@@ -336,7 +361,10 @@ export function createIntegrationsStore(repo: IntegrationRepository = integratio
       const results = await Promise.all(
         sources.map(async (integration) => {
           try {
-            const r = await callCrm('properties', { connection: await connectionOf(integration), query });
+            const r = await crmFor(integration, 'properties', {
+              connection: await connectionOf(integration),
+              query,
+            });
             return {
               hits: r.properties.map((property) => ({ integration, property })),
               total: r.total,
@@ -358,7 +386,10 @@ export function createIntegrationsStore(repo: IntegrationRepository = integratio
       const integration = get().integrations.find((i) => i.id === integrationId);
       if (!integration) throw new Error('Integração não encontrada.');
       try {
-        const { message } = await callCrm('lead', { connection: await connectionOf(integration), lead });
+        const { message } = await crmFor(integration, 'lead', {
+          connection: await connectionOf(integration),
+          lead,
+        });
         return message;
       } catch (e) {
         throw new Error(friendly(e));
@@ -368,6 +399,7 @@ export function createIntegrationsStore(repo: IntegrationRepository = integratio
     openPropertySearch: (propertyTarget) => set({ propertyTarget }),
     closePropertySearch: () => set({ propertyTarget: null }),
   }));
+  return store;
 }
 
 export const useIntegrationsStore = createIntegrationsStore();

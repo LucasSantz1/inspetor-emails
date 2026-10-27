@@ -63,12 +63,29 @@ minutos em memória para as buscas seguintes serem instantâneas.
   {"login": "…", "password": "…", "manterLogin": true, "origin": "API"}
   ```
 
-  O token devolvido aparece na tela (com **mostrar**, **copiar**, **gerar novo** e **remover**), é testado
-  e salvo cifrado neste navegador. Os pedidos seguintes vão para o **servidor da conta**, que a pessoa
+  O token devolvido aparece na tela (com **mostrar**, **copiar**, **gerar novo** e **remover**) e é
+  **salvo na hora**, cifrado (neste navegador ou, no CRM da empresa, no servidor). Logo depois o app
+  testa a conexão; se o teste não passar (ImobiBrasil lento, servidor da conta trocado), o token fica
+  salvo do mesmo jeito e o resultado aparece como **aviso**, não como erro: o login acabou de devolver
+  o token, então gerar deu certo. Os pedidos seguintes vão para o **servidor da conta**, que a pessoa
   escolhe na mesma tela: **Servidor 1** (`https://api1.imobibrasil.app/v1/app/`) ou **Servidor 2**
-  (`https://api2.imobibrasil.app/v1/app/`, o padrão), sempre com o cabeçalho `X-Authorization: Bearer <token>`. A **senha não é guardada** (nem no navegador nem
-  no servidor): serve só para gerar o token. Quando o token é um JWT, a tela mostra a validade e avisa
-  quando venceu.
+  (`https://api2.imobibrasil.app/v1/app/`, o padrão), sempre com o cabeçalho
+  `X-Authorization: Bearer <token>`. Se o token for aceito só no outro servidor, o teste diz qual é.
+  Quando o token é um JWT, a tela mostra a validade e avisa quando venceu.
+
+- **Renovar sozinho quando vencer (opcional):** por padrão a **senha não é guardada** (nem no navegador
+  nem no servidor) e serve só para gerar o token. Marcando **Renovar sozinho quando vencer** antes de
+  gerar, a senha do CRM fica guardada **cifrada** junto com o token. Quando o ImobiBrasil recusar o token
+  (401/403, normalmente porque venceu), o servidor do app faz o login de novo, troca o token e repete o
+  pedido uma vez, sem a pessoa perceber. No CRM da empresa, o token novo fica no servidor (cifra de
+  envelope) e a troca entra na trilha como **Token do CRM renovado sozinho**; integrado só neste
+  navegador, o token novo volta para a tela e é guardado cifrado aqui. No máximo uma renovação a cada
+  5 minutos por conta. Desmarcar apaga a senha guardada.
+
+- **Quedas momentâneas:** consultas (GET) que falham por rede, tempo esgotado ou 502/503/504 são
+  repetidas uma vez depois de 1 s. Cadastros (POST) nunca são repetidos, para não duplicar cliente.
+  Quando a cota do minuto está no fim, o app espera até 10 s por uma vaga antes de desistir.
+  `account/status` fora do ar não reprova o token: o teste confere com `imovel/lista`.
 
 - **Rotas usadas** (conferidas no `api.json` da documentação, `seu-dominio/api/v1/doc/`). Toda resposta
   vem como `{"status": true|false, "resultSet": …}`; em erro, o texto do ImobiBrasil aparece na tela.
@@ -80,9 +97,13 @@ minutos em memória para as buscas seguintes serem instantâneas.
   | Detalhes de cada imóvel  | `GET /imovel/dados/{codigoImovel}`                                                                   |
   | Cadastrar cliente (lead) | `POST /pessoa/inserir`                                                                               |
 
-  **Imóveis:** a busca usa o **XML dos portais** quando o link está preenchido (fotos e preços
-  completos, sem gastar a cota). Sem o XML, usa a API: 1 pedido da lista e 1 por imóvel (até 5), com
-  os detalhes guardados 15 minutos.
+  **Imóveis:** a busca usa o **XML dos portais** quando o link está preenchido (sem gastar a cota).
+  Sem o XML, usa a API: 1 pedido da lista e 1 por imóvel (até 8), com os detalhes guardados 15 minutos.
+  O cartão do imóvel sai igual ao do XML: título, preço, **foto** (a de destaque primeiro), bairro,
+  cidade e estado, **endereço**, quartos, suítes, banheiros, vagas, **área** (privativa, depois
+  construída, total ou terreno) e o **link** do imóvel no site (`seoURL`, completado com o endereço do
+  "Link do imóvel no seu site" quando vem sem domínio). Os campos seguem o `api.json`: `endereco`,
+  `area` e `imagens` vêm como listas.
 
   **Cadastrar cliente:** quando o remetente não está no CRM, o cartão do e-mail mostra **Cadastrar
   remetente como cliente no ImobiBrasil**. A janela já vem com o **nome** (o nome do "De" do e-mail) e o

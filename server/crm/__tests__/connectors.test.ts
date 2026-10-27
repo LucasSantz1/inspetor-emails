@@ -4,7 +4,7 @@ import { overrideEndpoints } from '../endpoints.js';
 import { handleCrmRequest } from '../handlers.js';
 import { createHttpClient } from '../http.js';
 import { clearFeedCache } from '../providers/feed.js';
-import { IMOB_TOKEN, IMOB_TOKEN_S1, imobQuota, startFakeCrm } from './fake-crm-server.js';
+import { IMOB_TOKEN, IMOB_TOKEN_S1, imobFlaky, imobQuota, startFakeCrm } from './fake-crm-server.js';
 import {
   clearImobibrasilCache,
   personBody,
@@ -262,6 +262,56 @@ describe('ImobiBrasil: API completa com token', () => {
     expect(sent.headers.token).toBe(IMOB_TOKEN);
   });
 
+  it('falha passageira (503) na leitura: tenta de novo sozinho, sem "cair"', async () => {
+    imobFlaky.lista503 = 1;
+    const r = await ok<{ properties: unknown[] }>('properties', {
+      connection: conn('imobibrasil', {}, { apiToken: IMOB_TOKEN }),
+      query: { text: 'AP-501' },
+    });
+    expect(r.properties).toHaveLength(1);
+    expect(fake.requests.filter((q) => q.path === '/imob2/v1/app/imovel/lista')).toHaveLength(2);
+  });
+
+  it('token vencido: com "renovar sozinho", faz login de novo, refaz o pedido e devolve o token novo', async () => {
+    const r = await call('properties', {
+      connection: conn(
+        'imobibrasil',
+        { apiLogin: 'admin@imob' },
+        { apiToken: 'token-antigo-que-venceu-123456', apiPassword: 'senha-do-crm' },
+      ),
+      query: { text: 'AP-501' },
+    });
+    expect(r.body).toMatchObject({ ok: true, renovado: { apiToken: IMOB_TOKEN } });
+    // Sem a senha guardada, o erro diz o que fazer.
+    const sem = await call('properties', {
+      connection: conn(
+        'imobibrasil',
+        { apiLogin: 'admin@imob' },
+        { apiToken: 'token-antigo-que-venceu-123456' },
+      ),
+      query: { text: 'AP-501' },
+    });
+    expect(sem.body).toMatchObject({ ok: false, error: { code: 'AUTH_FAILED' } });
+    expect((sem.body as { renovado?: unknown }).renovado).toBeUndefined();
+  });
+
+  it('teste do token: conta sem a rota de status vale pela lista; servidor errado é apontado', async () => {
+    imobFlaky.semStatus = true;
+    try {
+      const r = await ok<{ message: string }>('test', {
+        connection: conn('imobibrasil', {}, { apiToken: IMOB_TOKEN }),
+      });
+      expect(r.message).toContain('Token da API aceito no servidor 2');
+    } finally {
+      imobFlaky.semStatus = false;
+    }
+    const wrong = await call('test', {
+      connection: conn('imobibrasil', { apiServer: '2' }, { apiToken: IMOB_TOKEN_S1 }),
+    });
+    expect(wrong.body).toMatchObject({ ok: false, error: { code: 'AUTH_FAILED' } });
+    if (!wrong.body.ok) expect(wrong.body.error.message).toContain('fica no servidor 1');
+  });
+
   it('busca imóveis pela API (lista + dados) quando não há XML', async () => {
     const connection = conn(
       'imobibrasil',
@@ -282,6 +332,12 @@ describe('ImobiBrasil: API completa com token', () => {
         bedrooms: 2,
         neighborhood: 'Centro',
         city: 'Jacareí',
+        state: 'SP',
+        address: 'Rua XV, 100',
+        area: 68.5,
+        suites: 1,
+        parking: 1,
+        photo: 'https://fotos.example/501-b.jpg', // a de destaque, como no XML
         url: 'https://site.com/imovel/AP-501',
         description: 'Apartamento perto do centro, sacada.',
       }),
@@ -290,7 +346,7 @@ describe('ImobiBrasil: API completa com token', () => {
     expect(Object.fromEntries(lista.query)).toMatchObject({
       status: 'ativo',
       bairro: 'Centro',
-      per_page: '5',
+      per_page: '8',
     });
     expect(fake.requests.filter((q) => q.path.startsWith('/imob2/v1/app/imovel/dados/'))).toHaveLength(2);
 

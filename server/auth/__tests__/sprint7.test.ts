@@ -130,6 +130,34 @@ describe('CRM da empresa (INT-05)', () => {
     expect(JSON.stringify(trail)).not.toContain('token-secreto');
   });
 
+  it('token do ImobiBrasil renovado no uso de um corretor fica guardado na empresa, cifrado e na trilha', async () => {
+    const a = await admin();
+    const rui = await person(a.user, 'rui', 'corretor');
+    const crm = createCrmIntegrations(auth);
+    const saved = await crm.save(
+      a.user,
+      {
+        provider: 'imobibrasil',
+        label: 'ImobiBrasil',
+        settings: { apiLogin: 'admin@imob', apiServer: '1', apiTokenExp: '1000' },
+        secrets: { apiToken: 'token-velho', apiPassword: 'senha-do-crm' },
+      },
+      IP,
+    );
+    expect(saved.secretKeys).toEqual(['apiPassword', 'apiToken']);
+    await crm.storeRenewedToken(rui.user, saved.id, { apiToken: 'token-novo', apiTokenExp: '2000' }, IP);
+
+    expect(await crm.reveal(a.user, saved.id, 'apiToken', IP)).toBe('token-novo');
+    expect(await crm.reveal(a.user, saved.id, 'apiPassword', IP)).toBe('senha-do-crm');
+    const conn = await crm.connection(rui.user, { provider: 'imobibrasil', integracaoServidor: saved.id });
+    expect(conn.settings?.apiTokenExp).toBe('2000');
+    expect(conn.secrets?.apiToken).toBe('token-novo');
+    const { rows } = await db.asOwner.query<Record<string, unknown>>('SELECT * FROM integracoes_crm');
+    expect(JSON.stringify(rows)).not.toContain('token-novo');
+    const trail = await auth.listAudit(a.user, { acao: 'crm' }, IP);
+    expect(trail.map((t) => t.acao)).toContain('crm.token_renovado');
+  });
+
   it('trocar e apagar chaves; manter as guardadas quando o campo vem vazio', async () => {
     const a = await admin();
     const crm = createCrmIntegrations(auth);

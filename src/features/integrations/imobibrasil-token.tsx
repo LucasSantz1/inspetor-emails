@@ -1,7 +1,8 @@
 /**
  * Token da API do ImobiBrasil: gerar com o login e a senha do acesso administrador do CRM,
- * ver, copiar, renovar e remover. A senha vai só no pedido de login e não é guardada; o token
- * fica cifrado neste navegador junto com os outros segredos da integração.
+ * ver, copiar, renovar e remover. A senha vai só no pedido de login; só fica guardada (cifrada,
+ * como os outros segredos) se a pessoa marcar "Renovar sozinho". Gerado o token, ele é salvo mesmo
+ * que o teste logo depois falhe: o resultado do teste vira aviso, não erro.
  */
 import { useState } from 'react';
 import {
@@ -39,17 +40,22 @@ export function ImobiBrasilToken({
   cleared,
   setCleared,
   onGenerated,
+  onSaveOption,
 }: {
   integration?: Integration;
   values: Record<string, string>;
   setValue(key: string, value: string): void;
   cleared: boolean;
   setCleared(cleared: boolean): void;
-  /** Depois de gerar: testa e salva (ativa) a integração com o token novo. */
-  onGenerated(patch: Record<string, string>): Promise<void>;
+  /** Depois de gerar: testa e salva (ativa) a integração com o token novo, mesmo se o teste falhar. */
+  onGenerated(patch: Record<string, string>, clear?: readonly string[]): Promise<void>;
+  /** Salva só uma opção (ex.: parar de renovar sozinho, apagando a senha guardada). */
+  onSaveOption(patch: Record<string, string>, clear?: readonly string[]): Promise<void>;
 }) {
   const { imobibrasilToken, revealSecret } = useIntegrationsStore();
   const [senha, setSenha] = useState('');
+  const passwordSaved = !!integration?.secretKeys.includes('apiPassword');
+  const [autoRenew, setAutoRenew] = useState(passwordSaved);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [shown, setShownState] = useState<string | null>(() => useIntegrationsStore.getState().freshToken);
@@ -69,23 +75,39 @@ export function ImobiBrasilToken({
     if (!values.apiLogin?.trim() || !senha) return;
     setBusy(true);
     setError(null);
+    let r;
     try {
-      const r = await imobibrasilToken(values.apiLogin.trim(), senha);
-      setSenha('');
-      setValue('apiToken', r.token);
-      setValue('apiTokenExp', r.expiresAt ? String(r.expiresAt) : '');
-      setCleared(false);
-      setShown(r.token);
-      await onGenerated({
-        apiToken: r.token,
-        apiTokenExp: r.expiresAt ? String(r.expiresAt) : '',
-        apiServer: server,
-      });
+      r = await imobibrasilToken(values.apiLogin.trim(), senha);
     } catch (e) {
       setError(e instanceof Error ? e.message : String(e));
+      setBusy(false);
+      return;
+    }
+    // Daqui em diante o token existe: qualquer problema é ao salvar ou testar, e aparece como aviso.
+    const password = senha;
+    setSenha('');
+    setValue('apiToken', r.token);
+    setValue('apiTokenExp', r.expiresAt ? String(r.expiresAt) : '');
+    setCleared(false);
+    setShown(r.token);
+    try {
+      await onGenerated(
+        {
+          apiToken: r.token,
+          apiTokenExp: r.expiresAt ? String(r.expiresAt) : '',
+          apiServer: server,
+          ...(autoRenew ? { apiPassword: password } : {}),
+        },
+        !autoRenew && passwordSaved ? ['apiPassword'] : [],
+      );
     } finally {
       setBusy(false);
     }
+  };
+
+  const stopAutoRenew = async () => {
+    setAutoRenew(false);
+    if (passwordSaved) await onSaveOption({}, ['apiPassword']).catch(() => undefined);
   };
 
   const reveal = async () => {
@@ -233,14 +255,32 @@ export function ImobiBrasilToken({
           {has ? 'Gerar novo token' : 'Gerar token'}
         </Button>
       </div>
+      <label className="flex items-start gap-2 text-sm">
+        <input
+          type="checkbox"
+          className="mt-0.5"
+          checked={autoRenew}
+          onChange={(e) => (e.target.checked ? setAutoRenew(true) : void stopAutoRenew())}
+        />
+        <span>
+          Renovar sozinho quando vencer
+          <span className="text-muted-foreground block text-xs">
+            {passwordSaved
+              ? 'Senha do CRM guardada cifrada. Quando o ImobiBrasil recusar o token vencido, o app gera outro e continua. Desmarque para apagar a senha.'
+              : 'Guarda a senha do CRM cifrada (como as outras chaves) para gerar um token novo quando o atual vencer, sem a API “cair”. Marque e gere o token.'}
+          </span>
+        </span>
+      </label>
       {error && (
         <p role="alert" className="risk-golpe text-sm text-(--ci)">
           {error}
         </p>
       )}
       <p className="text-muted-foreground text-xs">
-        Use o login e a senha do <strong>acesso administrador</strong> do CRM. A senha vai só neste pedido ao
-        ImobiBrasil e não fica salva em lugar nenhum.
+        Use o login e a senha do <strong>acesso administrador</strong> do CRM.{' '}
+        {autoRenew
+          ? 'Com “Renovar sozinho”, a senha fica guardada cifrada e só é usada para pedir um token novo ao ImobiBrasil.'
+          : 'A senha vai só neste pedido ao ImobiBrasil e não fica salva em lugar nenhum.'}
       </p>
     </section>
   );

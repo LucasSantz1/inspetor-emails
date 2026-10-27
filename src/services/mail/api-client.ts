@@ -60,7 +60,16 @@ export function callMail<Op extends MailOperation>(
 }
 
 /** POST em uma rota da API do app (/api/mail/* ou /api/crm/*), com erro já traduzido. */
-export async function callApi<T>(path: string, body: unknown, fetcher: Fetcher = fetch): Promise<T> {
+/**
+ * `inspect` vê a resposta inteira (também a de erro) antes do resultado: o CRM usa para pegar o
+ * token renovado no meio do pedido (`renovado`).
+ */
+export async function callApi<T>(
+  path: string,
+  body: unknown,
+  fetcher: Fetcher = fetch,
+  inspect?: (payload: Record<string, unknown>) => void,
+): Promise<T> {
   const controller = new AbortController();
   const timer = setTimeout(() => controller.abort(), REQUEST_TIMEOUT_MS);
   let response: Response;
@@ -87,6 +96,13 @@ export async function callApi<T>(path: string, body: unknown, fetcher: Fetcher =
     payload = (await response.json()) as MailApiResult<T>;
   } catch {
     payload = null;
+  }
+  if (inspect && payload && typeof payload === 'object') {
+    try {
+      inspect(payload as unknown as Record<string, unknown>);
+    } catch {
+      /* quem inspeciona não derruba a resposta */
+    }
   }
   if (!payload || typeof payload !== 'object' || !('ok' in payload)) {
     if (response.status === 413)

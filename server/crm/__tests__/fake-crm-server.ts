@@ -63,8 +63,13 @@ const IMOB_DADOS: Record<string, Record<string, unknown>> = {
     valorEsperado: '420000.00',
     descricaoImovel: '<p>Apartamento perto do centro, sacada.</p>',
     seoTitulo: 'Apartamento 2 dormitórios no Centro',
-    bairro: 'Centro',
-    cidade: 'Jacareí',
+    // Formato do api.json: endereço, área e imagens como listas.
+    endereco: [{ bairro: 'Centro', cidade: 'Jacareí', estado: 'SP', logradouro: 'Rua XV', numero: '100' }],
+    area: [{ privativa: [{ valor: '68,50', tipo: 'm²' }], total: [{ valor: '90', tipo: 'm²' }] }],
+    imagens: [
+      { url: 'https://fotos.example/501-a.jpg', destaque: false },
+      { url: 'https://fotos.example/501-b.jpg', destaque: true },
+    ],
   },
   '502': {
     codigoImovel: 502,
@@ -80,6 +85,8 @@ const IMOB_DADOS: Record<string, Record<string, unknown>> = {
 
 /** Cota simulada: `imobQuota.remaining` vai a 0 e depois responde 429 com Retry-After. */
 export const imobQuota = { remaining: Infinity as number, retryAfter: 37 };
+/** Falhas simuladas: `lista503` respostas 503 na lista; `semStatus`: a conta não libera /account/status. */
+export const imobFlaky = { lista503: 0, semStatus: false };
 
 function imobibrasilApi2(req: Recorded, res: http.ServerResponse) {
   if (imobQuota.remaining <= 0) {
@@ -92,7 +99,15 @@ function imobibrasilApi2(req: Recorded, res: http.ServerResponse) {
     res.setHeader('X-RateLimit-Remaining', String(imobQuota.remaining));
   }
   const path = req.path.replace(/^\/v1\/app/, '');
-  if (path === '/account/status') return json(res, 200, { status: true, resultSet: { statusConta: true } });
+  if (path === '/account/status') {
+    if (imobFlaky.semStatus)
+      return json(res, 401, { status: false, resultSet: 'Sem permissão para esta rota' });
+    return json(res, 200, { status: true, resultSet: { statusConta: true } });
+  }
+  if (path === '/imovel/lista' && imobFlaky.lista503 > 0) {
+    imobFlaky.lista503--;
+    return json(res, 503, { status: false, message: 'Serviço indisponível' });
+  }
   if (path === '/pessoa/inserir' && req.method === 'POST') {
     const body = JSON.parse(req.body) as Record<string, unknown>;
     if (!body.nomeResponsavel || !['F', 'J'].includes(String(body.tipoPessoa)))
@@ -105,8 +120,10 @@ function imobibrasilApi2(req: Recorded, res: http.ServerResponse) {
     const q = req.query;
     let rows = Object.values(IMOB_DADOS);
     if (q.get('referencia')) rows = rows.filter((r) => r.referenciaImovel === q.get('referencia'));
-    if (q.get('bairro')) rows = rows.filter((r) => r.bairro === q.get('bairro'));
-    if (q.get('cidade')) rows = rows.filter((r) => r.cidade === q.get('cidade'));
+    const where = (r: Record<string, unknown>, k: string) =>
+      r[k] ?? (r.endereco as Record<string, unknown>[] | undefined)?.[0]?.[k];
+    if (q.get('bairro')) rows = rows.filter((r) => where(r, 'bairro') === q.get('bairro'));
+    if (q.get('cidade')) rows = rows.filter((r) => where(r, 'cidade') === q.get('cidade'));
     if (!rows.length) return json(res, 400, { status: false, resultSet: 'Nenhum imóvel encontrado' });
     return json(res, 200, {
       status: true,

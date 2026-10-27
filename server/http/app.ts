@@ -298,11 +298,13 @@ export function createRequestHandler(options: AppOptions = {}): Handler {
           }
         }
       }
+      let companyIntegration: string | null = null;
       if (area === 'crm' && user && integracoes) {
         // INT-05: CRM da empresa. As chaves vêm do servidor; do pedido só o id (e, no teste do
         // administrador, os campos do formulário).
         const connection = (body as { connection?: CrmConnection } | undefined)?.connection;
         if (connection?.integracaoServidor) {
+          companyIntegration = connection.integracaoServidor;
           try {
             body = { ...(body as object), connection: await integracoes.connection(user, connection) };
           } catch (e) {
@@ -320,9 +322,17 @@ export function createRequestHandler(options: AppOptions = {}): Handler {
         area === 'mail'
           ? await handleMailRequest(op, method, body, code, config)
           : await handleCrmRequest(op, method, body, code, config);
+      let responseBody: unknown = result.body;
+      const renewed = (result.body as { renovado?: { apiToken: string; apiTokenExp: string } }).renovado;
+      if (renewed && companyIntegration && user && integracoes) {
+        // CRM da empresa: o token renovado fica no servidor e não vai para o navegador.
+        await integracoes.storeRenewedToken(user, companyIntegration, renewed, ip).catch(() => {});
+        const { renovado: _r, ...rest } = result.body as Record<string, unknown>;
+        responseBody = rest;
+      }
       if (user && options.auth && result.status === 200)
         await auditApi(options.auth, user, `${area}/${op}`, body, result.body, ip).catch(() => {});
-      return json(res, result.status, result.body);
+      return json(res, result.status, responseBody);
     }
 
     if (pathname === '/api' || pathname.startsWith('/api/')) {

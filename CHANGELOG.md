@@ -8,6 +8,32 @@ sem aviso.
 
 Próximos passos na [ROADMAP.md](ROADMAP.md) (R1 · Trabalho em equipe, Sprint 8).
 
+## [0.21.2] · 2026-10-27
+
+### Corrigido
+
+- **ImobiBrasil "deu errado" com o token gerado:** gerar o token e o teste logo depois eram tratados
+  como uma coisa só; se o teste falhasse, a tela dizia que tinha dado errado (e perguntava se queria
+  salvar), embora o token estivesse certo. Agora o token gerado é **salvo sempre**; o teste aparece
+  separado, como aviso. Problema ao salvar também aparece como "o token foi gerado, mas não deu para
+  salvar", nunca como erro ao gerar.
+- **API do ImobiBrasil "desconectando":**
+  - token vencido ou recusado: o erro agora diz se o token venceu ou se a conta fica no outro
+    servidor (e qual);
+  - quedas momentâneas (rede, tempo esgotado, 502/503/504) em consultas são repetidas uma vez;
+  - na cota do minuto, o app espera até 10 s por uma vaga em vez de recusar na hora;
+  - o teste não reprova o token quando só a rota `account/status` está fora do ar.
+- **Imóveis pela API iguais aos do XML:** o ImobiBrasil devolve endereço, área e fotos como listas
+  (`api.json`), e o app lia como texto: os cartões vinham sem foto, sem área e sem endereço. Agora
+  saem com foto de destaque, endereço, bairro/cidade/estado, área, quartos, suítes, banheiros, vagas e
+  o link do imóvel. A busca pela API traz até 8 imóveis (antes 5).
+
+### Adicionado
+
+- **Renovar sozinho quando vencer** (ImobiBrasil, opcional): guarda a senha do CRM cifrada; quando o
+  token vence, o servidor gera outro e repete o pedido. No CRM da empresa o token novo fica no
+  servidor e a troca entra na trilha (**Token do CRM renovado sozinho**).
+
 ## [0.21.1] · 2026-10-23
 
 ### Corrigido

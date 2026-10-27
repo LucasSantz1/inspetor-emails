@@ -168,6 +168,77 @@ describe('ImobiBrasil: token da API', () => {
     expect(await useIntegrationsStore.getState().revealSecret(saved.id, 'apiToken')).toBe(TOKEN);
     expect((document.getElementById('imobibrasil-senha') as HTMLInputElement).value).toBe('');
   });
+
+  const TOKEN2 = 'eyJhbGciOiJIUzI1NiJ9.eyJleHAiOjE4OTM0NTYwMDB9.outro-token';
+  async function generate(handler: (path: string, body: Record<string, unknown>) => unknown) {
+    const confirm = vi.fn(() => false);
+    vi.stubGlobal('confirm', confirm);
+    api(handler);
+    await act(async () => root.render(<SettingsDialog />));
+    await act(async () =>
+      useIntegrationsStore.getState().openDialog({ kind: 'new', provider: 'imobibrasil' }),
+    );
+    await act(async () =>
+      type(document.getElementById('imobibrasil-login') as HTMLInputElement, 'admin@imob'),
+    );
+    await act(async () =>
+      type(document.getElementById('imobibrasil-senha') as HTMLInputElement, 'senha-do-crm'),
+    );
+    return confirm;
+  }
+  const secretOf = (key: string) =>
+    useIntegrationsStore.getState().revealSecret(useIntegrationsStore.getState().integrations[0]!.id, key);
+
+  it('token gerado com o teste falhando: salva sem perguntar e avisa, sem dizer que deu errado', async () => {
+    const confirm = await generate((path) =>
+      path.endsWith('/imobibrasil-token')
+        ? { ok: true, data: { token: TOKEN2, expiresAt: null } }
+        : { ok: false, error: { code: 'UNAVAILABLE', message: 'O ImobiBrasil não respondeu agora.' } },
+    );
+    await act(async () => buttonByText('Gerar token')!.click());
+    await act(async () => {
+      await vi.waitFor(() => expect(useIntegrationsStore.getState().integrations).toHaveLength(1));
+    });
+    expect(confirm).not.toHaveBeenCalled();
+    expect(document.querySelector('[role="alert"]')).toBeNull();
+    expect(document.body.textContent).toContain('Token gerado e salvo. O teste feito logo depois não passou');
+    expect(await secretOf('apiToken')).toBe(TOKEN2);
+  });
+
+  it('“Renovar sozinho” guarda a senha cifrada; o token renovado pelo servidor fica guardado aqui', async () => {
+    const calls: Record<string, unknown>[] = [];
+    await generate((path, body) => {
+      calls.push(body);
+      if (path.endsWith('/imobibrasil-token')) return { ok: true, data: { token: TOKEN2, expiresAt: null } };
+      if (path.endsWith('/properties'))
+        return {
+          ok: true,
+          data: { properties: [], total: 0 },
+          renovado: { apiToken: 'token-renovado', apiTokenExp: '1900000000000' },
+        };
+      return { ok: true, data: { capabilities: ['properties'], message: 'Token da API aceito.' } };
+    });
+    await act(async () => (document.querySelector('input[type="checkbox"]') as HTMLInputElement).click());
+    await act(async () => buttonByText('Gerar token')!.click());
+    await act(async () => {
+      await vi.waitFor(() => expect(useIntegrationsStore.getState().integrations).toHaveLength(1));
+    });
+    const saved = useIntegrationsStore.getState().integrations[0]!;
+    expect(saved.secretKeys).toEqual(['apiPassword', 'apiToken']);
+    expect(JSON.stringify(saved)).not.toContain('senha-do-crm');
+    expect(document.body.textContent).toContain('Senha do CRM guardada cifrada');
+
+    await act(async () => {
+      await useIntegrationsStore.getState().searchProperties({ text: 'apto' });
+    });
+    await act(async () => {
+      await vi.waitFor(async () => expect(await secretOf('apiToken')).toBe('token-renovado'));
+    });
+    expect(useIntegrationsStore.getState().integrations[0]!.settings.apiTokenExp).toBe('1900000000000');
+    expect(await secretOf('apiPassword')).toBe('senha-do-crm');
+    // a busca mandou a senha junto, para o servidor poder renovar
+    expect(calls.at(-1)).toMatchObject({ connection: { secrets: { apiPassword: 'senha-do-crm' } } });
+  });
 });
 
 describe('cartão do CRM no e-mail', () => {

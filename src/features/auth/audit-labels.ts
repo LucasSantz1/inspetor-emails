@@ -40,6 +40,7 @@ const ACAO: Record<string, string> = {
   'crm.cliente_consultado': 'Consultou o cliente no CRM',
   'crm.cliente_cadastrado': 'Cadastrou um cliente no CRM',
   'crm.token_gerado': 'Gerou o token do CRM',
+  'crm.token_renovado': 'Token do CRM renovado sozinho',
   'auditoria.consultada': 'Consultou a trilha de auditoria',
   'acesso.negado': 'Tentou algo que o cargo não permite',
 };
@@ -104,6 +105,7 @@ export function describeAction(e: AuditEntry): string {
       return `${base}${d.provedor ? ` (${String(d.provedor)})` : ''}: ${n(d.encontrados) ? 'encontrado' : 'não encontrado'}`;
     case 'crm.cliente_cadastrado':
     case 'crm.token_gerado':
+    case 'crm.token_renovado':
       return `${base}${d.provedor ? ` (${String(d.provedor)})` : ''}`;
     case 'acesso.negado':
       return `${base}${d.rota ? ` (${String(d.rota)})` : ''}`;

@@ -212,6 +212,45 @@ export function createCrmIntegrations(auth: AuthService, now: () => number = Dat
       });
     },
 
+    /**
+     * O conector renovou o token sozinho ("renovar sozinho"): guarda o novo no lugar do antigo.
+     * Ação do sistema, feita durante o uso de qualquer pessoa da equipe; fica na trilha.
+     */
+    async storeRenewedToken(
+      user: SessionUser,
+      id: string,
+      renewed: { apiToken: string; apiTokenExp: string },
+      ip: string,
+    ): Promise<void> {
+      await db.forCompany(user.empresaId, async (q) => {
+        const row = await find(q, id);
+        if (!row) return;
+        const secrets = { ...secretsOf(row), apiToken: renewed.apiToken };
+        const settings: Record<string, string> = { ...row.configuracao };
+        if (renewed.apiTokenExp) settings.apiTokenExp = renewed.apiTokenExp;
+        else delete settings.apiTokenExp;
+        const env = sealEnvelope(ring, JSON.stringify(secrets), context(id, user.empresaId));
+        await q.query(
+          `UPDATE integracoes_crm SET configuracao = $2, chaves = $3, segredos_cifrados = $4,
+              chave_dados_cifrada = $5, chave_id = $6, atualizado_em = $7 WHERE id = $1`,
+          [
+            id,
+            JSON.stringify(settings),
+            Object.keys(secrets).sort(),
+            env.ciphertext,
+            env.wrappedKey,
+            env.keyId,
+            ts(),
+          ],
+        );
+        await audit(q, user.empresaId, user.id, 'crm.token_renovado', {
+          alvo: id,
+          detalhes: { provedor: row.provedor },
+          ip,
+        });
+      });
+    },
+
     /** Mostra um segredo guardado (ex.: o token da API para copiar). Só administrador; fica na trilha. */
     async reveal(user: SessionUser, id: string, key: string, ip: string): Promise<string | null> {
       require(user, 'crm.integracoes');

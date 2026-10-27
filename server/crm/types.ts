@@ -9,6 +9,16 @@ export interface ConnectorContext {
   readonly info: CrmProviderInfo;
   /** Nome para as mensagens (“o Vista recusou…”); usa o nome dado pelo usuário quando houver. */
   readonly name: string;
+  /**
+   * O que mudou durante o pedido e precisa ser guardado (ex.: o ImobiBrasil renovou o token sozinho).
+   * Opcional: quem chama decide onde guardar (servidor, para o CRM da empresa; navegador, senão).
+   */
+  readonly session?: CrmSession;
+}
+
+export interface CrmSession {
+  /** Token renovado pelo próprio conector (com o login e a senha do CRM guardados, se permitido). */
+  renewed?: { readonly apiToken: string; readonly apiTokenExp: string };
 }
 
 export interface PropertyResult {
