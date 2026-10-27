@@ -54,7 +54,14 @@ erDiagram
   empresas ||--o{ auditoria : registra
 ```
 
-São 23 tabelas no rascunho (a 23ª, `integracoes_crm`, guarda as conexões com CRM da empresa, com as chaves no cofre). As ligações que fazem as funcionalidades conversarem:
+São 23 tabelas no rascunho (a 23ª, `integracoes_crm`, guarda as conexões com CRM da empresa, com as chaves no cofre).
+
+Já criadas até a 0.22.0 (migrações em `server/db/migrations`): `empresas`, `usuarios`, `sessoes`,
+`auditoria`, `contas_email`, `tentativas`, `integracoes_crm` e, da Sprint 8,
+`caixas_compartilhadas`, `caixas_membros`, `conversas`, `notas`, `notas_mencoes`, `temas_empresa`,
+`politicas_empresa` e `cofre_situacao` ([ADR-0015](adr/0015-caixa-da-equipe-tema-e-politica.md)). A
+`conversas` de hoje guarda só o atendimento (status, responsável, quem respondeu), identificada pelo
+SHA-256 do Message-ID; as mensagens continuam no servidor de e-mail e no navegador. As ligações que fazem as funcionalidades conversarem:
 
 - **mensagem → conversa → lead → contato → campanha:** o lead que chegou pelo ZAP vira contato do
   e-mail marketing (com a base legal registrada), e o painel mostra quanto aquela campanha trouxe.
@@ -160,11 +167,10 @@ Por isso:
 
 ## Próximos passos
 
-| História | O que entrega                                       |
-| -------- | --------------------------------------------------- |
-| PLT-05   | Login e banco: migrações, usuários, sessões         |
-| PLT-07   | Cargos e trilha de auditoria                        |
-| PLT-08   | Cofre de senhas                                     |
-| PLT-10   | Fila no Redis e análise em segundo plano            |
-| PRD-02   | Caixa compartilhada (conversas, responsável, notas) |
-| MKT-01   | Contatos e listas com base legal da LGPD            |
+| História | O que entrega                               |
+| -------- | ------------------------------------------- |
+| PLT-05   | Login e banco: migrações, usuários, sessões |
+| PLT-07   | Cargos e trilha de auditoria                |
+| PLT-08   | Cofre de senhas                             |
+| PLT-10   | Fila no Redis e análise em segundo plano    |
+| MKT-01   | Contatos e listas com base legal da LGPD    |

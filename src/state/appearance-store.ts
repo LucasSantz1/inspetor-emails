@@ -17,6 +17,8 @@ export const APPEARANCE_KEY = 'inspetor:aparencia';
 /** Cópia das variáveis do tema ativo, lida pelo public/theme-init.js antes de o app carregar. */
 export const APPEARANCE_CSS_KEY = 'inspetor:aparencia:css';
 export const MAX_CUSTOM_THEMES = 30;
+/** PLT-16: cópia do tema da empresa (vem do servidor), para a primeira pintura já sair com ele. */
+export const COMPANY_THEME_KEY = 'inspetor:aparencia:empresa';
 
 interface Persisted {
   readonly activeId: string;
@@ -32,8 +34,15 @@ interface AppearanceState {
   tab: EditorTab;
   /** Tema aberto no editor (cópia; só vale depois de salvar). */
   editing: ThemeManifest | null;
+  /**
+   * PLT-16: tema definido pelo administrador para toda a equipe. Quando existe, vale no lugar do
+   * tema escolhido aqui (cada pessoa ainda escolhe claro ou escuro).
+   */
+  company: ThemeManifest | null;
 
   setActive(id: string): void;
+  /** Tema da empresa vindo do servidor (null = a empresa não definiu). */
+  setCompanyTheme(theme: ThemeManifest | null): void;
   saveTheme(theme: ThemeManifest): ThemeParseResult;
   removeTheme(id: string): void;
   importTheme(json: string): ThemeParseResult;
@@ -67,8 +76,22 @@ export function findTheme(id: string, custom: readonly ThemeManifest[]): ThemeMa
   return allThemes(custom).find((t) => t.theme.id === id)?.theme;
 }
 
-export const selectActiveTheme = (s: Pick<AppearanceState, 'activeId' | 'custom'>): ThemeManifest =>
+export const selectActiveTheme = (
+  s: Pick<AppearanceState, 'activeId' | 'custom'> & { company?: ThemeManifest | null },
+): ThemeManifest => s.company ?? findTheme(s.activeId, s.custom) ?? DEFAULT_THEME;
+
+/** O tema escolhido nesta conta (sem o da empresa). */
+export const selectOwnTheme = (s: Pick<AppearanceState, 'activeId' | 'custom'>): ThemeManifest =>
   findTheme(s.activeId, s.custom) ?? DEFAULT_THEME;
+
+function readCompany(): ThemeManifest | null {
+  try {
+    const r = parseTheme(JSON.parse(localStorage.getItem(COMPANY_THEME_KEY) ?? 'null'));
+    return r.ok ? r.theme : null;
+  } catch {
+    return null;
+  }
+}
 
 const slug = (name: string) =>
   name
@@ -104,9 +127,16 @@ export function newThemeFrom(base: ThemeManifest, custom: readonly ThemeManifest
 
 export function createAppearanceStore() {
   const initial = read();
+  let company = readCompany();
+
+  const writeCss = (theme: ThemeManifest) =>
+    localStorage.setItem(
+      APPEARANCE_CSS_KEY,
+      JSON.stringify({ light: themeCssVars(theme, 'light'), dark: themeCssVars(theme, 'dark') }),
+    );
 
   const persist = (activeId: string, custom: ThemeManifest[]) => {
-    const theme = findTheme(activeId, custom) ?? DEFAULT_THEME;
+    const theme = company ?? findTheme(activeId, custom) ?? DEFAULT_THEME;
     try {
       localStorage.setItem(APPEARANCE_KEY, JSON.stringify({ activeId, custom } satisfies Persisted));
       localStorage.setItem(
@@ -125,6 +155,19 @@ export function createAppearanceStore() {
     custom: initial.custom,
     tab: 'temas',
     editing: null,
+    company,
+
+    setCompanyTheme(theme) {
+      company = theme;
+      try {
+        if (theme) localStorage.setItem(COMPANY_THEME_KEY, JSON.stringify(theme));
+        else localStorage.removeItem(COMPANY_THEME_KEY);
+        writeCss(theme ?? findTheme(get().activeId, get().custom) ?? DEFAULT_THEME);
+      } catch {
+        /* sem espaço: vale nesta aba mesmo assim */
+      }
+      set({ company: theme });
+    },
 
     setActive(id) {
       if (!findTheme(id, get().custom)) return;

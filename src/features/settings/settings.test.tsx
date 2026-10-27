@@ -58,6 +58,7 @@ describe('configurações num lugar só', () => {
       'Minha conta',
       'Contas de e-mail',
       'Equipe',
+      'Caixas da equipe',
       'Aparência',
       'Integrações',
       'Segurança',
@@ -135,7 +136,7 @@ describe('configurações num lugar só', () => {
     expect(navLabels()).toEqual(expect.arrayContaining(['Equipe', 'Trilha de auditoria']));
     expect(
       document.querySelectorAll('nav[aria-label="Seções das configurações"] button span.rounded'),
-    ).toHaveLength(2);
+    ).toHaveLength(3);
     const text = document.body.textContent ?? '';
     expect(text).toContain('depende do login da equipe');
     expect(text).toContain('docker compose --profile equipe up -d');

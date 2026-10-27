@@ -23,7 +23,10 @@ import { useAutoLock } from '@/features/security/use-auto-lock';
 import { SettingsDialog } from '@/features/settings/settings-dialog';
 import { AuthScreen, FirstPasswordScreen, OtherUserScreen } from '@/features/auth/auth-screen';
 import { useAuthStore } from '@/state/auth-store';
-import { useLiveMailStore } from '@/state/live-mail-store';
+import { companyEventHooks, useLiveMailStore } from '@/state/live-mail-store';
+import { useCompanyStore } from '@/state/company-store';
+import { installTeamHooks } from '@/features/team/team-hooks';
+import { PolicyGate } from '@/features/team/policy-gate';
 
 export function App() {
   useApplyTheme();
@@ -59,6 +62,28 @@ export function App() {
     void loadIntegrations();
   }, [ready, loadFolders, loadAccounts, loadIntegrations]);
 
+  // PLT-16 e SEC-10: tema e política da empresa. Carregam logo depois do login (antes do cofre
+  // abrir, para a política valer até na tela de desbloqueio) e de novo quando o administrador muda.
+  const companyOn = authMode === 'login' && signedIn;
+  useEffect(() => {
+    if (!companyOn) return;
+    void useCompanyStore.getState().load();
+    installTeamHooks();
+    companyEventHooks.onCompanyChange = () => void useCompanyStore.getState().load();
+    // Cofre ligado/desligado ou tempo de bloqueio mudou: conta para o relatório da empresa.
+    const unsubscribe = useSecurityStore.subscribe((s, prev) => {
+      if (s.vault?.enabled !== prev.vault?.enabled || s.autoLockMinutes !== prev.autoLockMinutes)
+        void useCompanyStore.getState().report();
+    });
+    return () => {
+      unsubscribe();
+      companyEventHooks.onCompanyChange = undefined;
+    };
+  }, [companyOn]);
+  const policyBlocks = useCompanyStore(
+    (s) => companyOn && !!s.policy?.exigirCofre && !!vault && !vault.enabled,
+  );
+
   // PLT-09: com o login da equipe, o canal de eventos avisa e-mail novo na hora. Reabre quando muda
   // a lista de contas guardadas no servidor (o servidor passa a vigiar a conta nova).
   const serverAccounts = useAccountsStore((s) =>
@@ -68,8 +93,10 @@ export function App() {
       .sort()
       .join(','),
   );
+  // Sempre com o login da equipe: além do e-mail novo, o canal traz os avisos da equipe (caixa
+  // compartilhada, menções, tema e política).
   useEffect(() => {
-    if (!ready || authMode !== 'login' || !serverAccounts) return;
+    if (!ready || authMode !== 'login') return;
     const live = useLiveMailStore.getState();
     live.start();
     return () => live.stop();
@@ -80,6 +107,14 @@ export function App() {
     return (
       <TooltipProvider>
         {!user ? <AuthScreen /> : user.trocarSenha ? <FirstPasswordScreen /> : <OtherUserScreen />}
+        <Toaster position="bottom-right" richColors closeButton />
+      </TooltipProvider>
+    );
+  }
+  if (policyBlocks) {
+    return (
+      <TooltipProvider>
+        <PolicyGate />
         <Toaster position="bottom-right" richColors closeButton />
       </TooltipProvider>
     );

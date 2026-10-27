@@ -6,7 +6,55 @@ sem aviso.
 
 ## [Não lançado]
 
-Próximos passos na [ROADMAP.md](ROADMAP.md) (R1 · Trabalho em equipe, Sprint 8).
+Próximos passos na [ROADMAP.md](ROADMAP.md) (R1 · Trabalho em equipe, Sprint 9).
+
+## [0.22.0] · 2026-10-27
+
+Sprint 8: a caixa contato@ atendida pela equipe. Detalhes em
+[docs/caixa-da-equipe.md](docs/caixa-da-equipe.md) e no
+[ADR-0015](docs/adr/0015-caixa-da-equipe-tema-e-politica.md).
+
+### Adicionado
+
+- **Caixa da equipe (PRD-02):** o administrador ou o gestor conecta uma conta da empresa (ex.:
+  contato@) em **Configurações → Caixas da equipe** e escolhe quem participa. A caixa aparece no topo
+  da barra lateral de quem participa; a senha fica cifrada no servidor e nunca volta.
+  - Cada conversa tem **status** (Novo, Em andamento, Resolvido) e **responsável**, com **Assumir**
+    num clique. Filtros **Abertas · Minhas · Sem responsável · Todas**.
+  - **Resposta em duplicidade:** quem abre a resposta aparece como "está respondendo" para os outros;
+    quem já respondeu aparece na conversa e na janela de resposta; e o app pergunta antes de enviar se
+    alguém respondeu enquanto você escrevia. Responder pela caixa marca a conversa como "Em
+    andamento" com você como responsável (se ninguém tinha assumido).
+  - Resolvida em que o cliente escreveu de novo aparece como **Reaberta**.
+- **Notas internas (PRD-03):** em cada conversa da caixa, notas que o cliente nunca vê, com `@menção`
+  a colegas que participam (sugestão enquanto digita). Quem é mencionado recebe o aviso na hora e vê o
+  número de menções na barra lateral.
+- **Tudo ao vivo, mesmo com várias réplicas:** avisos pelo PostgreSQL (`LISTEN/NOTIFY`), sem Redis.
+  No teste com duas réplicas, a outra pessoa viu a mudança em 0,1 a 0,4 s.
+- **Tema da empresa (PLT-16):** em **Aparência**, o administrador usa um tema para toda a equipe;
+  quem está com o app aberto vê na hora. Cada pessoa ainda escolhe claro ou escuro.
+- **Política do cofre (SEC-10):** em **Segurança → Política da empresa**, o administrador pode exigir o
+  cofre em todo navegador e um tempo máximo de bloqueio automático. Quem não tem cofre cria antes de
+  continuar; o bloqueio acima do máximo baixa sozinho. Administrador e gestor veem **quem cumpre**
+  (contam os navegadores usados na última semana).
+- Permissões novas: `caixas.gerir` (administrador e gestor), `conversas.atender` (quem trabalha; o
+  auditor lê as notas, mas não escreve) e `empresa.configurar` (administrador).
+- Trilha: caixa criada/alterada/removida, status e responsável da conversa, nota (sem o texto) e nota
+  apagada, tema e política da empresa. Ler e responder pela caixa fica na trilha com o id da caixa.
+
+### Segurança e privacidade
+
+- O servidor guarda só o atendimento: a conversa é o resumo SHA-256 do Message-ID; assunto,
+  remetente e texto dos e-mails não vão para o banco. Avisos em tempo real levam só ids.
+- Só quem participa abre a caixa, as conversas e as notas (nem o administrador, se não participa).
+  Quem sai perde o acesso na hora, e a cópia das mensagens sai do navegador dela.
+- A chave mestra também recifra as senhas das caixas (`npm run chaves:rotacionar`).
+- Modelo de ameaças: T25 a T27.
+
+### Mudou
+
+- O canal de eventos fica ligado sempre que há login da equipe (antes, só com conta pessoal no
+  servidor), para levar os avisos da equipe.
 
 ## [0.21.2] · 2026-10-27
 

@@ -13,6 +13,13 @@ import { permissoesDe } from '../../src/shared/permissions.js';
 import { mailAccountInputSchema, type MailAccounts } from './mail-accounts.js';
 import { crmIntegrationInputSchema, type CrmIntegrations } from './crm-integrations.js';
 import { AuthError, TEAM_ROLES, type AuthService, type Cargo, type SessionUser } from './service.js';
+import {
+  conversationKeySchema,
+  conversationStatusSchema,
+  sharedInboxInputSchema,
+  type SharedInboxes,
+} from '../team/shared-inboxes.js';
+import type { CompanySettings } from '../team/company-settings.js';
 
 export const SESSION_COOKIE = '__Host-inspetor_sessao';
 
@@ -80,7 +87,32 @@ const schemas = {
   'integracao-crm-salvar': crmIntegrationInputSchema,
   'integracao-crm-remover': id,
   'integracao-crm-chave': z.object({ id: z.string().uuid(), campo: z.string().min(1).max(60) }),
+  'caixa-salvar': sharedInboxInputSchema,
+  'caixa-remover': id,
+  conversas: z.object({ caixa: z.string().uuid() }),
+  conversa: z.object({
+    caixa: z.string().uuid(),
+    chave: conversationKeySchema,
+    status: conversationStatusSchema.optional(),
+    responsavelId: z.string().uuid().nullable().optional(),
+  }),
+  'conversa-respondendo': z.object({
+    caixa: z.string().uuid(),
+    chave: conversationKeySchema,
+    ativo: z.boolean(),
+  }),
+  notas: z.object({ caixa: z.string().uuid(), chave: conversationKeySchema }),
+  'nota-criar': z.object({
+    caixa: z.string().uuid(),
+    chave: conversationKeySchema,
+    texto: z.string().max(4000),
+  }),
+  'nota-apagar': id,
+  'empresa-tema': z.object({ tema: z.unknown() }),
 } as const;
+
+/** Operações que aceitam corpo maior que o padrão (tema com logo). */
+export const LARGE_BODY_OPS: Readonly<Record<string, number>> = { 'empresa-tema': 1_200_000 };
 
 const publicUser = (u: SessionUser) => ({
   id: u.id,
@@ -136,6 +168,20 @@ export interface AuthRequest {
   readonly contas?: MailAccounts;
   /** CRM da empresa (INT-05). */
   readonly integracoes?: CrmIntegrations;
+  /** Caixa da equipe e notas (PRD-02, PRD-03). */
+  readonly caixas?: SharedInboxes;
+  /** Tema e política da empresa (PLT-16, SEC-10). */
+  readonly empresa?: CompanySettings;
+}
+
+function caixasOf(req: AuthRequest): SharedInboxes {
+  if (!req.caixas) throw new AuthError('NAO_ENCONTRADO', 'Caixa da equipe indisponível neste servidor.');
+  return req.caixas;
+}
+
+function empresaOf(req: AuthRequest): CompanySettings {
+  if (!req.empresa) throw new AuthError('NAO_ENCONTRADO', 'Configurações da empresa indisponíveis.');
+  return req.empresa;
 }
 
 function integracoesOf(req: AuthRequest): CrmIntegrations {
@@ -254,6 +300,48 @@ export async function handleAuthRequest(auth: AuthService, req: AuthRequest): Pr
         const { id, campo } = schemas['integracao-crm-chave'].parse(body);
         return ok({ valor: await integracoesOf(req).reveal(user, id, campo, ip) });
       }
+      case 'caixas':
+        return ok(await caixasOf(req).list(user));
+      case 'caixa-salvar':
+        return ok(await caixasOf(req).save(user, schemas['caixa-salvar'].parse(body), ip));
+      case 'caixa-remover':
+        await caixasOf(req).remove(user, schemas['caixa-remover'].parse(body).id, ip);
+        return ok({ removida: true });
+      case 'conversas':
+        return ok(await caixasOf(req).conversations(user, schemas.conversas.parse(body).caixa));
+      case 'conversa': {
+        const { caixa, chave, ...patch } = schemas.conversa.parse(body);
+        return ok(await caixasOf(req).update(user, caixa, chave, patch, ip));
+      }
+      case 'conversa-respondendo': {
+        const { caixa, chave, ativo } = schemas['conversa-respondendo'].parse(body);
+        return ok(await caixasOf(req).replying(user, caixa, chave, ativo));
+      }
+      case 'notas': {
+        const { caixa, chave } = schemas.notas.parse(body);
+        return ok(await caixasOf(req).notes(user, caixa, chave));
+      }
+      case 'nota-criar': {
+        const { caixa, chave, texto } = schemas['nota-criar'].parse(body);
+        return ok(await caixasOf(req).addNote(user, caixa, chave, texto, ip));
+      }
+      case 'nota-apagar':
+        await caixasOf(req).removeNote(user, schemas['nota-apagar'].parse(body).id, ip);
+        return ok({ apagada: true });
+      case 'mencoes':
+        return ok(await caixasOf(req).mentions(user));
+      case 'empresa':
+        return ok(await empresaOf(req).read(user));
+      case 'empresa-tema':
+        return ok({
+          tema: await empresaOf(req).setTheme(user, schemas['empresa-tema'].parse(body).tema ?? null, ip),
+        });
+      case 'empresa-politica':
+        return ok(await empresaOf(req).setPolicy(user, body, ip));
+      case 'cofre-situacao':
+        return ok(await empresaOf(req).reportVault(user, body));
+      case 'cofre-relatorio':
+        return ok(await empresaOf(req).compliance(user));
       default:
         return fail(404, 'NOT_FOUND', 'Operação de login desconhecida.');
     }

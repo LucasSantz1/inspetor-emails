@@ -33,6 +33,7 @@ import {
 } from '@/storage';
 import { useFoldersStore } from './folders-store';
 import { canDo, useAuthStore } from './auth-store';
+import { useTeamStore } from './team-store';
 
 export interface FolderSyncState {
   readonly status: 'syncing' | 'error' | 'idle';
@@ -65,6 +66,8 @@ interface AccountsState {
 
   loadAccounts(): Promise<void>;
   syncServerAccounts(): Promise<void>;
+  /** PRD-02: caixas da equipe em que a pessoa participa viram contas aqui (e saem quando ela sai). */
+  syncSharedInboxes(): Promise<void>;
   /** Testa a conexão e salva. Lança `MailApiError` com mensagem amigável se falhar. */
   saveAccount(values: AccountFormValues, id?: string): Promise<MailAccount>;
   removeAccount(id: string): Promise<void>;
@@ -203,6 +206,7 @@ export function createAccountsStore(accountsRepo: AccountRepository, foldersRepo
             });
           if (moved || added.length) set({ accounts: await accountsRepo.listAccounts() });
           for (const id of added) await get().refreshMailboxes(id, { silent: true });
+          await get().syncSharedInboxes();
           if (moved)
             toast.success('Senhas dos e-mails protegidas no servidor', {
               description: 'Agora elas ficam cifradas no servidor da empresa e não neste navegador.',
@@ -210,6 +214,55 @@ export function createAccountsStore(accountsRepo: AccountRepository, foldersRepo
         } catch {
           /* sem servidor agora: tenta de novo na próxima abertura */
         }
+      },
+
+      async syncSharedInboxes() {
+        let inboxes;
+        try {
+          inboxes = (await useTeamStore.getState().loadInboxes()).filter((i) => i.participo);
+        } catch {
+          return;
+        }
+        const local = get().accounts.filter((a) => a.sharedId);
+        const added: string[] = [];
+        for (const inbox of inboxes) {
+          const input = {
+            label: inbox.rotulo,
+            displayName: inbox.nomeExibicao,
+            email: inbox.email,
+            protocol: 'imap' as const,
+            imap: inbox.imap,
+            smtp: inbox.smtp,
+            allowInvalidCertificate: inbox.allowInvalidCertificate,
+            ...(inbox.signature ? { signature: inbox.signature } : {}),
+            sharedId: inbox.id,
+          };
+          const existing = local.find((a) => a.sharedId === inbox.id);
+          if (!existing) added.push((await accountsRepo.saveAccount(input)).id);
+          else if (
+            existing.label !== input.label ||
+            existing.displayName !== input.displayName ||
+            existing.email !== input.email ||
+            JSON.stringify(existing.signature ?? null) !== JSON.stringify(input.signature ?? null)
+          )
+            await accountsRepo.saveAccount(input, existing.id);
+        }
+        // Saiu da caixa (ou ela foi removida): a cópia das mensagens neste navegador sai junto.
+        const kept = new Set(inboxes.map((i) => i.id));
+        const removed = local.filter((a) => !kept.has(a.sharedId!));
+        const active = folders().folders.find((f) => f.id === folders().activeFolderId);
+        for (const a of removed) {
+          if (active?.source?.accountId === a.id) await folders().openFolder(null);
+          await accountsRepo.deleteAccount(a.id);
+          toast.info(`Você não participa mais da caixa ${a.email}`, {
+            description: 'As mensagens dela foram tiradas deste navegador.',
+          });
+        }
+        set({ accounts: await accountsRepo.listAccounts() });
+        if (removed.length) await folders().loadFolders();
+        for (const id of added) await get().refreshMailboxes(id, { silent: true });
+        for (const inbox of inboxes) void useTeamStore.getState().loadConversations(inbox.id);
+        void useTeamStore.getState().loadMentions();
       },
 
       async saveAccount(values, id) {

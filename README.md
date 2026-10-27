@@ -81,6 +81,12 @@ português.
   sozinha, com o selo "ao vivo"; caiu, reconecta sozinho.
 - **Várias réplicas:** com `REDIS_URL`, o bloqueio por tentativas vale para todas; sem ele, o banco
   guarda as tentativas.
+- **Caixa da equipe (contato@):** várias pessoas atendem a mesma conta, com status (novo, em
+  andamento, resolvido), responsável, filtros "minhas" e "sem responsável", aviso de "fulano está
+  respondendo" e pergunta antes de responder em dobro. **Notas internas** com `@menção`, que o
+  cliente nunca vê. Tudo ao vivo, mesmo com várias réplicas ([docs/caixa-da-equipe.md](docs/caixa-da-equipe.md)).
+- **Tema da empresa e política do cofre:** o administrador define o tema para todos e pode exigir o
+  cofre e um tempo máximo de bloqueio, com relatório de quem cumpre.
 - Liga com o PostgreSQL da empresa (`docker compose --profile equipe up -d`); sem banco, vale o
   código de acesso da equipe.
 - **Assinatura por conta** com a logo da empresa embutida na mensagem (nunca link externo) e
@@ -305,7 +311,8 @@ Os testes usam apenas e-mails sintéticos — nunca versione e-mails reais (o `.
 
 - Anexos enviados: até 3 MB no total (limite herdado da Vercel, mantido igual nos dois modos por enquanto). Mensagens recebidas acima de 3 MB
   chegam sem o conteúdo dos anexos (nomes e tipos aparecem, a análise funciona).
-- Sem notificação instantânea (push): a caixa é verificada a cada 3 minutos com o app aberto.
+- Sem notificação do sistema (push): com o login da equipe, o e-mail novo aparece na hora com o app
+  aberto; sem login, a caixa é verificada a cada 3 minutos.
 - Texto simples no envio (sem formatação HTML).
 - A classificação é automática e **não é garantia**. Na dúvida: não clique, não responda e confirme
   pelo site ou telefone oficial da empresa.

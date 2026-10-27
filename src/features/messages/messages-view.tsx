@@ -39,6 +39,12 @@ import { filterAndSort } from './filter';
 import { ConversationRow } from './conversation-row';
 import { MessageListItem } from './message-list-item';
 import { groupConversations, sortConversations, type Conversation } from './threads';
+import { TeamPanel } from '@/features/team/team-panel';
+import { TeamFilterBar } from '@/features/team/team-filter-bar';
+import type { TeamRowInfo } from '@/features/team/team-badges';
+import { conversationKeyOf } from '@/services/team/conversation';
+import { useAuthStore } from '@/state/auth-store';
+import { effectiveStatus, matchesTeamFilter, useTeamStore, type TeamFilter } from '@/state/team-store';
 
 const SORT_LABEL: Record<SortMode, string> = {
   risk: 'Mais perigosos primeiro',
@@ -180,20 +186,74 @@ export function MessagesView({ emails }: { emails: readonly InspectedEmail[] }) 
   // desenha em páginas e acrescenta a próxima quando o fim aparece (ou a seleção chega lá).
   const [pages, setPages] = useState({ key: '', count: 1 });
 
-  const visible = useMemo(
+  const allVisible = useMemo(
     () => filterAndSort(emails, { level: levelFilter, query, sort }),
     [emails, levelFilter, query, sort],
   );
+  const allConversations = useMemo(
+    () => (grouped ? sortConversations(groupConversations(allVisible), sort) : null),
+    [grouped, allVisible, sort],
+  );
+
+  // PRD-02: caixa da equipe. Cada conversa mostra status e responsável; na Caixa de Entrada, a lista
+  // filtra por "abertas", "minhas" e "sem responsável".
+  const caixa = useAccountsStore(
+    (s) => s.accounts.find((a) => a.id === folder?.source?.accountId)?.sharedId ?? null,
+  );
+  const teamStates = useTeamStore((s) => (caixa ? s.conversations[caixa] : undefined));
+  const teamFilter = useTeamStore((s) => s.filter);
+  const me = useAuthStore((s) => s.user?.id);
+  const teamInbox = !!caixa && folder?.source?.specialUse === 'inbox';
+  const team = useMemo(() => {
+    if (!caixa) return null;
+    const info = new Map<string, TeamRowInfo & { ok: Record<TeamFilter, boolean> }>();
+    const units = allConversations ?? allVisible.map((e) => ({ id: e.id, emails: [e] }));
+    for (const u of units) {
+      const key = conversationKeyOf(u.emails);
+      const state = key ? (teamStates?.[key] ?? null) : null;
+      const latest = Math.max(0, ...u.emails.map((e) => e.parsed.date?.getTime() ?? 0)) || null;
+      const { status, reaberta } = effectiveStatus(state, latest);
+      info.set(u.id, {
+        status,
+        reaberta,
+        responsavel: state?.responsavel ?? null,
+        souEu: !!me && state?.responsavel?.id === me,
+        notas: state?.notas ?? 0,
+        mencoes: state?.mencoesNaoLidas ?? 0,
+        respondendo: state?.respondendo ?? null,
+        ok: {
+          todas: true,
+          abertas: matchesTeamFilter('abertas', state, status, me),
+          minhas: matchesTeamFilter('minhas', state, status, me),
+          'sem-responsavel': matchesTeamFilter('sem-responsavel', state, status, me),
+        },
+      });
+    }
+    return info;
+  }, [caixa, allConversations, allVisible, teamStates, me]);
+  const teamCounts = useMemo(() => {
+    const c: Record<TeamFilter, number> = { todas: 0, abertas: 0, minhas: 0, 'sem-responsavel': 0 };
+    for (const i of team?.values() ?? []) for (const f of Object.keys(c) as TeamFilter[]) if (i.ok[f]) c[f]++;
+    return c;
+  }, [team]);
+  const keep = useCallback(
+    (id: string) => !teamInbox || !team || (team.get(id)?.ok[teamFilter] ?? true),
+    [teamInbox, team, teamFilter],
+  );
   const conversations = useMemo(
-    () => (grouped ? sortConversations(groupConversations(visible), sort) : null),
-    [grouped, visible, sort],
+    () => (allConversations ? allConversations.filter((c) => keep(c.id)) : null),
+    [allConversations, keep],
+  );
+  const visible = useMemo(
+    () => (allConversations ? allVisible : allVisible.filter((e) => keep(e.id))),
+    [allConversations, allVisible, keep],
   );
   const selected = emails.find((e) => e.id === selectedEmailId) ?? null;
   const selectedConversation = useMemo(() => {
     if (!selected) return null;
-    const all = conversations ?? groupConversations(visible);
+    const all = allConversations ?? groupConversations(allVisible);
     return all.find((c) => c.emails.some((e) => e.id === selected.id)) ?? null;
-  }, [selected, conversations, visible]);
+  }, [selected, allConversations, allVisible]);
 
   const isExpanded = useCallback(
     (c: Conversation) =>
@@ -202,7 +262,8 @@ export function MessagesView({ emails }: { emails: readonly InspectedEmail[] }) 
   );
 
   const units = conversations ?? visible;
-  const pageKey = `${levelFilter}|${query}|${sort}|${grouped}|${emails.length}`;
+  const shownEmails = conversations ? conversations.reduce((n, c) => n + c.emails.length, 0) : visible.length;
+  const pageKey = `${levelFilter}|${query}|${sort}|${grouped}|${emails.length}|${teamInbox ? teamFilter : ''}`;
   const pageCount = pages.key === pageKey ? pages.count : 1;
   const selectedIndex = useMemo(
     () =>
@@ -338,16 +399,17 @@ export function MessagesView({ emails }: { emails: readonly InspectedEmail[] }) 
           <DisplayMenu wide={wide} />
         </div>
         <LevelChips emails={emails} />
+        {teamInbox && <TeamFilterBar counts={teamCounts} />}
       </div>
       <p className="text-muted-foreground text-xs" aria-live="polite">
-        {pluralize(visible.length, 'e-mail', 'e-mails')}
-        {conversations && conversations.length !== visible.length
+        {pluralize(shownEmails, 'e-mail', 'e-mails')}
+        {conversations && conversations.length !== shownEmails
           ? ` em ${pluralize(conversations.length, 'conversa', 'conversas')}`
           : ''}{' '}
         · {SORT_LABEL[sort].toLowerCase()}
       </p>
       <ScrollArea className="bg-card min-h-0 flex-1 rounded-xl border max-lg:h-[65vh]">
-        {visible.length ? (
+        {units.length ? (
           <ul
             ref={listRef}
             role="listbox"
@@ -366,6 +428,7 @@ export function MessagesView({ emails }: { emails: readonly InspectedEmail[] }) 
                       expanded={isExpanded(c)}
                       onSelect={select}
                       onToggle={toggle}
+                      team={team?.get(c.id)}
                     />
                   ))
               : visible
@@ -376,6 +439,7 @@ export function MessagesView({ emails }: { emails: readonly InspectedEmail[] }) 
                       email={e}
                       selected={e.id === selectedEmailId}
                       onSelect={select}
+                      team={team?.get(e.id)}
                     />
                   ))}
             {shown < units.length && (
@@ -388,7 +452,9 @@ export function MessagesView({ emails }: { emails: readonly InspectedEmail[] }) 
           </ul>
         ) : (
           <p className="text-muted-foreground p-8 text-center text-sm">
-            Nenhum e-mail corresponde ao filtro ou à busca.
+            {teamInbox && allVisible.length
+              ? 'Nenhuma conversa neste filtro da equipe.'
+              : 'Nenhum e-mail corresponde ao filtro ou à busca.'}
           </p>
         )}
       </ScrollArea>
@@ -400,6 +466,7 @@ export function MessagesView({ emails }: { emails: readonly InspectedEmail[] }) 
       <div ref={readerRef} className="h-full overflow-y-auto pr-1">
         {selected ? (
           <>
+            {caixa && <TeamPanel caixa={caixa} emails={selectedConversation?.emails ?? [selected]} />}
             {selectedConversation && selectedConversation.emails.length > 1 && (
               <ConversationStrip
                 conversation={selectedConversation}

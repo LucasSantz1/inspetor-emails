@@ -19,6 +19,7 @@ consequências. Decisões não são apagadas; quando mudam, um ADR novo substitu
 | [0012](0012-acesso-simples.md)                            | Acesso simples: usuário e senha, cadastro pelo administrador                                    | Aceita                                   |
 | [0013](0013-cargos-e-cofre-no-servidor.md)                | Cargos com permissões no servidor e senhas de e-mail com cifra de envelope                      | Aceita                                   |
 | [0014](0014-tempo-real-segundo-plano-e-crm-da-empresa.md) | Tempo real (IMAP IDLE + SSE), análise em Web Worker, CRM da empresa e tentativas entre réplicas | Aceita                                   |
+| [0015](0015-caixa-da-equipe-tema-e-politica.md)           | Caixa da equipe (contato@) com notas, avisos por LISTEN/NOTIFY, tema e política do cofre        | Aceita                                   |
 
 Para propor uma decisão nova, copie o modelo abaixo em `NNNN-titulo-curto.md` e abra um pull request.
 Mudanças grandes passam antes por uma RFC pública de 14 dias (veja o CONTRIBUTING).

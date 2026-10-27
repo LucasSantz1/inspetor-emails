@@ -46,13 +46,11 @@ critério medido.
 
 - [x] Pastas no servidor como no Thunderbird (criar, subpastas, renomear, apagar), Spam e Arquivo padronizados, Arquivar e Mover para — pedido do PO, versão 0.21.0
 
-Próximo: Sprint 8 — caixa contato@ da equipe com notas (PRD-02, PRD-03), tema da empresa definido pelo
-administrador para todos (PLT-16) e política que exige o cofre (SEC-10).
+- [x] Caixa contato@ da equipe com responsável, status e aviso de resposta em duplicidade (PRD-02), notas internas com menções (PRD-03), tema da empresa definido pelo administrador (PLT-16), política que exige o cofre com relatório (SEC-10) — Sprint 8, versão 0.22.0 ([ADR-0015](docs/adr/0015-caixa-da-equipe-tema-e-politica.md))
 
-Depois, ainda na R1: histórico do remetente e selo
-de confiança no servidor (no navegador desde a 0.12.0), inspeção de anexos e QR Code em PDF (SEG-07),
-monitoramento de erros (GlitchTip) e a base do e-mail marketing: contatos com base legal da LGPD e
-descadastro em um clique.
+Próximo: Sprint 9 — conhecer quem escreve no servidor (histórico do remetente e selo de confiança
+para a equipe toda), inspeção de anexos e QR Code em PDF (SEG-07), monitoramento de erros
+(GlitchTip) e a base do e-mail marketing: contatos com base legal da LGPD e descadastro em um clique.
 
 ## R2 · Versão 1.0
 

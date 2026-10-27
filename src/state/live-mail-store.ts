@@ -10,6 +10,7 @@ import { toast } from 'sonner';
 import { create } from 'zustand';
 import { useAccountsStore } from './accounts-store';
 import { useFoldersStore } from './folders-store';
+import { useTeamStore, type TeamEventPayload } from './team-store';
 
 export type LiveStatus = 'desligado' | 'conectando' | 'ao-vivo' | 'reconectando';
 export type AccountLiveState = 'ouvindo' | 'reconectando' | 'parado';
@@ -27,7 +28,10 @@ export type EventSourceFactory = (
   url: string,
 ) => Pick<EventSource, 'addEventListener' | 'close' | 'onerror' | 'onopen' | 'readyState'>;
 
-type Payload = { tipo: string; conta: string; estado?: AccountLiveState; total?: number };
+type Payload = { tipo: string; conta: string; estado?: AccountLiveState; total?: number; caixa?: boolean };
+
+/** Avisos da equipe (caixa compartilhada, notas, menções, tema e política da empresa). */
+export const companyEventHooks: { onCompanyChange?: (o: 'tema' | 'politica') => void } = {};
 
 export function createLiveMailStore(
   factory: EventSourceFactory | null = typeof EventSource === 'undefined'
@@ -38,8 +42,10 @@ export function createLiveMailStore(
   /** Para não sincronizar a mesma caixa várias vezes numa rajada de e-mails. */
   const pending = new Set<string>();
 
-  function onNewMail(contaServidor: string) {
-    const account = useAccountsStore.getState().accounts.find((a) => a.serverId === contaServidor);
+  function onNewMail(contaServidor: string, shared = false) {
+    const account = useAccountsStore
+      .getState()
+      .accounts.find((a) => (shared ? a.sharedId === contaServidor : a.serverId === contaServidor));
     if (!account) return;
     const folders = useFoldersStore.getState();
     const inbox = folders.folders.find(
@@ -81,14 +87,28 @@ export function createLiveMailStore(
           set({ status: 'desligado', accounts: {} });
         } else set({ status: 'reconectando' });
       };
-      es.addEventListener('pronto', () => set({ status: 'ao-vivo' }));
+      es.addEventListener('pronto', () => {
+        set({ status: 'ao-vivo' });
+        // Reconectou: o que mudou na caixa da equipe enquanto o canal estava fora vem agora.
+        for (const a of useAccountsStore.getState().accounts)
+          if (a.sharedId) void useTeamStore.getState().loadConversations(a.sharedId);
+      });
       es.addEventListener('estado', (e) => {
         const p = parse(e);
         if (p?.estado) set((s) => ({ accounts: { ...s.accounts, [p.conta]: p.estado! } }));
       });
       es.addEventListener('novo', (e) => {
         const p = parse(e);
-        if (p) onNewMail(p.conta);
+        if (p) onNewMail(p.conta, p.caixa === true);
+      });
+      for (const name of ['conversa', 'nota', 'mencao', 'caixas'] as const)
+        es.addEventListener(name, (e) => {
+          const p = parse(e) as unknown as TeamEventPayload | null;
+          if (p) useTeamStore.getState().onEvent({ ...p, tipo: name } as TeamEventPayload);
+        });
+      es.addEventListener('empresa', (e) => {
+        const p = parse(e) as unknown as { o?: 'tema' | 'politica' } | null;
+        if (p?.o) companyEventHooks.onCompanyChange?.(p.o);
       });
       es.addEventListener('sessao', () => {
         es.close();

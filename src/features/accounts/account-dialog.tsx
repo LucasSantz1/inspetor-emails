@@ -46,7 +46,7 @@ const blank = (): AccountFormValues => ({
   signature: { text: '', withLogo: true },
 });
 
-function Field({
+export function Field({
   id,
   label,
   hint,
@@ -66,7 +66,7 @@ function Field({
   );
 }
 
-function ServerFields({
+export function ServerFields({
   kind,
   value,
   onChange,

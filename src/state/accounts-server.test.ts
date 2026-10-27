@@ -28,10 +28,12 @@ const base = {
 
 let calls: { path: string; body: Record<string, unknown> }[];
 let stored: Record<string, unknown>[];
+let caixas: Record<string, unknown>[];
 
 beforeEach(() => {
   calls = [];
   stored = [];
+  caixas = [];
   vi.stubGlobal(
     'fetch',
     vi.fn(async (path: string, init: RequestInit) => {
@@ -42,7 +44,11 @@ beforeEach(() => {
           ? { id: `srv-${calls.length}` }
           : path === '/api/auth/contas-email'
             ? stored
-            : { mailboxes: [], imap: true, smtp: true };
+            : path === '/api/auth/caixas'
+              ? caixas
+              : path === '/api/auth/conversas' || path === '/api/auth/mencoes'
+                ? []
+                : { mailboxes: [], imap: true, smtp: true };
       return new Response(JSON.stringify({ ok: true, data }), { status: 200 });
     }),
   );
@@ -116,6 +122,37 @@ describe('senhas de e-mail no servidor (PLT-08)', () => {
     await store.getState().loadAccounts();
     expect(await repo.getAccount(account.id)).toBeDefined();
     expect(store.getState().accounts).toHaveLength(1);
+  });
+
+  it('caixa da equipe (PRD-02): entra na barra lateral sem senha e sai quando a pessoa sai dela', async () => {
+    useAuthStore.setState({ mode: 'login', user: USER });
+    const repo = new IndexedDbFolderRepository(`srv-${Math.random()}`, { kdfIterations: 1000 });
+    const store = createAccountsStore(repo, repo);
+    const inbox = {
+      id: 'caixa-1',
+      rotulo: 'Contato',
+      nomeExibicao: 'Exemplo Imóveis',
+      email: 'contato@exemplo.com.br',
+      imap: base.imap,
+      smtp: base.smtp,
+      allowInvalidCertificate: false,
+      signature: null,
+      membros: [],
+      participo: true,
+      atualizadoEm: 1,
+    };
+    caixas = [inbox, { ...inbox, id: 'caixa-2', email: 'vendas@exemplo.com.br', participo: false }];
+    await store.getState().loadAccounts();
+    const local = store.getState().accounts;
+    expect(local.map((a) => [a.email, a.sharedId, !!a.secret])).toEqual([
+      ['contato@exemplo.com.br', 'caixa-1', false],
+    ]);
+    expect(await connectionFor(local[0]!)).toEqual({ caixaServidor: 'caixa-1' });
+
+    caixas = [];
+    await store.getState().syncSharedInboxes();
+    expect(store.getState().accounts).toEqual([]);
+    expect(await repo.listAccounts()).toEqual([]);
   });
 
   it('auditor não abre a janela de escrever', () => {

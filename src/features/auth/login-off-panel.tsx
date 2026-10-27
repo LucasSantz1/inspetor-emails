@@ -5,7 +5,13 @@ import { useAuthStore } from '@/state/auth-store';
  * Equipe e Trilha de auditoria sem o login da equipe: em vez de sumir das configurações, a seção
  * explica que depende do banco de dados e como ligar.
  */
-export function LoginOffPanel({ what }: { what: 'equipe' | 'auditoria' }) {
+const WHAT: Record<'equipe' | 'auditoria' | 'caixas', string> = {
+  equipe: 'A equipe',
+  auditoria: 'A trilha de auditoria',
+  caixas: 'A caixa da equipe (contato@ atendida junto, com notas)',
+};
+
+export function LoginOffPanel({ what }: { what: keyof typeof WHAT }) {
   const off = useAuthStore((s) => s.loginOff);
   const motivo = off?.motivo ?? 'sem-banco';
   return (
@@ -14,8 +20,7 @@ export function LoginOffPanel({ what }: { what: 'equipe' | 'auditoria' }) {
         <DatabaseIcon className="text-muted-foreground mt-0.5 size-5 shrink-0" aria-hidden />
         <div className="space-y-1">
           <p className="font-medium">
-            {what === 'equipe' ? 'A equipe' : 'A trilha de auditoria'} depende do login da equipe, que está
-            desligado neste servidor.
+            {WHAT[what]} depende do login da equipe, que está desligado neste servidor.
           </p>
           <p className="text-muted-foreground">
             Hoje o Inspetor está no modo <strong>código de acesso</strong>: todos entram com o mesmo código e

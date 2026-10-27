@@ -11,12 +11,15 @@ import { serveStatic } from './static.js';
 import { createAccessGate, type AccessGate } from '../security/access-gate.js';
 import type { AttemptStore } from '../security/attempts.js';
 import { apiRequestProblem, clientIp } from '../security/request-guard.js';
-import { CLEAR_COOKIE, handleAuthRequest, readSessionToken } from '../auth/handlers.js';
+import { CLEAR_COOKIE, handleAuthRequest, LARGE_BODY_OPS, readSessionToken } from '../auth/handlers.js';
 import { AuthError, type AuthService, type SessionUser } from '../auth/service.js';
 import { createMailAccounts } from '../auth/mail-accounts.js';
 import { createCrmIntegrations } from '../auth/crm-integrations.js';
 import { createMailWatcher, type MailWatcher } from '../mail/watch.js';
 import { handleEvents } from './events.js';
+import { createMemoryTeamBus, type TeamBus } from '../team/bus.js';
+import { createSharedInboxes, replyConversationKey } from '../team/shared-inboxes.js';
+import { createCompanySettings } from '../team/company-settings.js';
 import type { CrmConnection } from '../../src/shared/crm-api.js';
 import { MENSAGEM_SEM_PERMISSAO, PERMISSAO_DA_ROTA, pode } from '../../src/shared/permissions.js';
 
@@ -48,6 +51,11 @@ export interface AppOptions {
   readonly sessionMaxSeconds?: number;
   /** Vigia de e-mail novo (PLT-09). Padrão: um por servidor, criado com o login da equipe. */
   readonly watcher?: MailWatcher;
+  /**
+   * Avisos da equipe (caixa compartilhada, notas, tema). Com várias réplicas, use o do PostgreSQL
+   * (`createPgTeamBus`). Padrão: memória desta réplica.
+   */
+  readonly bus?: TeamBus;
 }
 
 export interface SecurityEvent {
@@ -91,25 +99,35 @@ async function auditApi(
   body: unknown,
   response: unknown,
   ip: string,
+  caixa: string | null = null,
 ) {
   const b = (body ?? {}) as Record<string, unknown>;
   const data = ((response as { data?: unknown })?.data ?? {}) as Record<string, unknown>;
   const count = (v: unknown) => (Array.isArray(v) ? v.length : 0);
   const pasta = typeof b.mailbox === 'string' ? b.mailbox.slice(0, 200) : undefined;
   const provedor = (b.connection as { provider?: unknown } | undefined)?.provider;
+  // Ações na caixa da equipe levam o id da caixa na trilha (quem leu ou respondeu o contato@).
+  const naCaixa = caixa ? { caixa } : {};
   switch (route) {
     case 'mail/fetch':
-      return auth.record(user, 'email.aberto', { detalhes: { pasta, mensagens: count(data.messages) }, ip });
+      return auth.record(user, 'email.aberto', {
+        detalhes: { pasta, mensagens: count(data.messages), ...naCaixa },
+        ip,
+      });
     case 'mail/send': {
       const m = (b.message ?? {}) as Record<string, unknown>;
       return auth.record(user, 'email.enviado', {
-        detalhes: { destinatarios: count(m.to) + count(m.cc) + count(m.bcc), anexos: count(m.attachments) },
+        detalhes: {
+          destinatarios: count(m.to) + count(m.cc) + count(m.bcc),
+          anexos: count(m.attachments),
+          ...naCaixa,
+        },
         ip,
       });
     }
     case 'mail/action':
       return auth.record(user, 'email.organizado', {
-        detalhes: { acao: b.action, pasta, mensagens: count(b.uids) },
+        detalhes: { acao: b.action, pasta, mensagens: count(b.uids), ...naCaixa },
         ip,
       });
     case 'mail/folder':
@@ -147,6 +165,9 @@ export function createRequestHandler(options: AppOptions = {}): Handler {
   const security = (event: string, ip: string, path: string) => options.securityLog?.({ event, ip, path });
   const contas = options.auth ? createMailAccounts(options.auth) : undefined;
   const integracoes = options.auth ? createCrmIntegrations(options.auth) : undefined;
+  const bus = options.auth ? (options.bus ?? createMemoryTeamBus()) : undefined;
+  const caixas = options.auth && bus ? createSharedInboxes(options.auth, bus) : undefined;
+  const empresa = options.auth && bus ? createCompanySettings(options.auth, bus) : undefined;
   const watcher = options.auth
     ? (options.watcher ??
       createMailWatcher(mail, { onError: () => undefined /* reconexão já avisa a tela */ }))
@@ -182,7 +203,13 @@ export function createRequestHandler(options: AppOptions = {}): Handler {
           errorBody('RATE_LIMITED', 'Muitos pedidos. Aguarde um minuto e tente de novo.'),
         );
       }
-      return handleEvents(req, res, { auth: options.auth, contas, watcher, token: readSessionToken(req) });
+      return handleEvents(req, res, {
+        auth: options.auth,
+        contas,
+        watcher,
+        token: readSessionToken(req),
+        ...(caixas && bus ? { caixas, bus } : {}),
+      });
     }
 
     if (pathname.startsWith('/api/auth/')) {
@@ -214,7 +241,7 @@ export function createRequestHandler(options: AppOptions = {}): Handler {
         security('pedido_recusado', ip, pathname);
         return json(res, problem.status, errorBody(problem.code, problem.message));
       }
-      const body = method === 'POST' ? await readJsonBody(req, 64 * 1024) : undefined;
+      const body = method === 'POST' ? await readJsonBody(req, LARGE_BODY_OPS[op] ?? 64 * 1024) : undefined;
       const result = await handleAuthRequest(options.auth, {
         op,
         method,
@@ -225,6 +252,8 @@ export function createRequestHandler(options: AppOptions = {}): Handler {
         sessionMaxSeconds: options.sessionMaxSeconds ?? 7 * 24 * 3600,
         contas,
         integracoes,
+        caixas,
+        empresa,
       });
       if (result.cookie) res.setHeader('Set-Cookie', result.cookie);
       if (result.retryAfter) res.setHeader('Retry-After', String(result.retryAfter));
@@ -285,17 +314,35 @@ export function createRequestHandler(options: AppOptions = {}): Handler {
         }
       }
       let body = method === 'POST' ? await readJsonBody(req, http.maxBodyBytes) : undefined;
+      let sharedInbox: string | null = null;
       if (area === 'mail' && user && contas) {
         // PLT-08: conta guardada no servidor. A conexão inteira (servidor, usuário e senha) vem do
         // cofre; do pedido só se aproveita o id. Ninguém aponta a senha guardada para outro lugar.
-        const ref = (body as { account?: { contaServidor?: unknown } } | undefined)?.account?.contaServidor;
-        if (typeof ref === 'string') {
-          try {
+        const account = (
+          body as { account?: { contaServidor?: unknown; caixaServidor?: unknown } } | undefined
+        )?.account;
+        const ref = account?.contaServidor;
+        const shared = account?.caixaServidor;
+        try {
+          if (typeof ref === 'string')
             body = { ...(body as object), account: await contas.connection(user, ref) };
-          } catch (e) {
-            if (e instanceof AuthError) return json(res, 404, errorBody('NOT_FOUND', e.message));
-            throw e;
+          else if (typeof shared === 'string' && caixas) {
+            // PRD-02: caixa da equipe. Só quem participa; a conexão vem do servidor, como acima.
+            if (op === 'folder' && !pode(user.cargo, 'caixas.gerir'))
+              return json(
+                res,
+                403,
+                errorBody(
+                  'PROIBIDO',
+                  'Pastas da caixa da equipe só o administrador ou o gestor criam e apagam.',
+                ),
+              );
+            body = { ...(body as object), account: await caixas.connection(user, shared) };
+            sharedInbox = shared;
           }
+        } catch (e) {
+          if (e instanceof AuthError) return json(res, 404, errorBody('NOT_FOUND', e.message));
+          throw e;
         }
       }
       let companyIntegration: string | null = null;
@@ -331,7 +378,19 @@ export function createRequestHandler(options: AppOptions = {}): Handler {
         responseBody = rest;
       }
       if (user && options.auth && result.status === 200)
-        await auditApi(options.auth, user, `${area}/${op}`, body, result.body, ip).catch(() => {});
+        await auditApi(options.auth, user, `${area}/${op}`, body, result.body, ip, sharedInbox).catch(
+          () => {},
+        );
+      if (sharedInbox && caixas && user && op === 'send' && result.status === 200) {
+        // Resposta saiu pela caixa da equipe: a conversa fica "respondida por" esta pessoa, e quem
+        // abrir a mesma conversa vê o aviso antes de responder de novo.
+        const m = (body as { message?: { inReplyTo?: string; references?: string[] } }).message ?? {};
+        const chave = replyConversationKey({
+          inReplyTo: m.inReplyTo ?? null,
+          references: m.references ?? null,
+        });
+        if (chave) await caixas.recordReply(user, sharedInbox, chave).catch(() => {});
+      }
       return json(res, result.status, responseBody);
     }
 

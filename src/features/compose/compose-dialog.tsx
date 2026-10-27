@@ -1,6 +1,14 @@
-import { useRef, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { toast } from 'sonner';
-import { HomeIcon, Loader2Icon, PaperclipIcon, SendIcon, TriangleAlertIcon, XIcon } from 'lucide-react';
+import {
+  HomeIcon,
+  Loader2Icon,
+  PaperclipIcon,
+  PenLineIcon,
+  SendIcon,
+  TriangleAlertIcon,
+  XIcon,
+} from 'lucide-react';
 import { registrableDomain, RISK_LEVELS } from '@/core';
 import { Button } from '@/components/ui/button';
 import {
@@ -23,6 +31,10 @@ import { capableOf, useIntegrationsStore } from '@/state/integrations-store';
 import { useFoldersStore } from '@/state/folders-store';
 import { sendWarnings, type SendWarning } from '@/services/mail/send-checks';
 import { DomainCompare } from '@/features/reader/email-reader';
+import { formatShortDateTime } from '@/lib/format';
+import { draftConversationKey } from '@/services/team/conversation';
+import { useAuthStore } from '@/state/auth-store';
+import { useTeamStore } from '@/state/team-store';
 import {
   AlertDialog,
   AlertDialogAction,
@@ -82,6 +94,21 @@ export function ComposeDialog() {
   const hasPropertySources = useIntegrationsStore((s) => capableOf(s.integrations, 'properties').length > 0);
   const openPropertySearch = useIntegrationsStore((s) => s.openPropertySearch);
 
+  // PRD-02: resposta numa caixa da equipe. Avisa que estou respondendo (renova enquanto a janela
+  // estiver aberta) e mostra se outra pessoa está respondendo ou já respondeu.
+  const caixa = accounts.find((a) => a.id === draft?.accountId)?.sharedId ?? null;
+  const chave = draft && caixa ? draftConversationKey(draft) : null;
+  const openedAt = useRef(Date.now());
+  const teamState = useTeamStore((s) => (caixa && chave ? (s.conversations[caixa]?.[chave] ?? null) : null));
+  const me = useAuthStore((s) => s.user?.id);
+  useEffect(() => {
+    if (!caixa || !chave) return;
+    openedAt.current = Date.now();
+    return useTeamStore.getState().startReplying(caixa, chave);
+  }, [caixa, chave]);
+  const repliedMeanwhile =
+    teamState?.ultimaResposta && teamState.ultimaResposta.por?.id !== me ? teamState.ultimaResposta : null;
+
   if (!draft) return null;
   const totalSize = draft.attachments.reduce((n, a) => n + a.size, 0);
   const risky = draft.originalLevel === 'golpe' || draft.originalLevel === 'suspeito';
@@ -101,7 +128,7 @@ export function ComposeDialog() {
     updateComposer({ attachments: next });
   };
 
-  const trySend = () => {
+  const trySend = async () => {
     if (sending) return;
     const found = sendWarnings({
       body: draft.body,
@@ -111,6 +138,14 @@ export function ComposeDialog() {
       bcc: draft.bcc,
       knownDomains: knownDomains(accounts.map((a) => a.email)),
     });
+    if (caixa && chave) {
+      const conflict = await useTeamStore.getState().replyConflict(caixa, chave, openedAt.current);
+      if (conflict)
+        found.unshift({
+          id: 'resposta-duplicada',
+          message: `${conflict.por} já respondeu esta conversa (${formatShortDateTime(new Date(conflict.em))}), depois que você abriu esta resposta. Confira para o cliente não receber duas respostas.`,
+        });
+    }
     if (found.length) setWarnings(found);
     else void send();
   };
@@ -149,16 +184,41 @@ export function ComposeDialog() {
           </div>
         )}
 
+        {(teamState?.respondendo || repliedMeanwhile) && (
+          <div
+            role="status"
+            data-testid="reply-presence"
+            className="flex gap-2 rounded-lg border border-amber-500/40 bg-amber-500/10 p-3 text-sm text-amber-950 dark:text-amber-100"
+          >
+            <PenLineIcon className="mt-0.5 size-4 shrink-0" aria-hidden />
+            <span>
+              {teamState?.respondendo && (
+                <>
+                  <strong>{teamState.respondendo.nome}</strong> também está com esta conversa aberta para
+                  responder.{' '}
+                </>
+              )}
+              {repliedMeanwhile && (
+                <>
+                  <strong>{repliedMeanwhile.por?.nome ?? 'Alguém da equipe'}</strong> respondeu{' '}
+                  {formatShortDateTime(new Date(repliedMeanwhile.em))}.{' '}
+                </>
+              )}
+              Combine pelas notas da conversa antes de enviar.
+            </span>
+          </div>
+        )}
+
         <form
           className="flex min-h-0 flex-1 flex-col gap-2.5"
           onSubmit={(e) => {
             e.preventDefault();
-            trySend();
+            void trySend();
           }}
           onKeyDown={(e) => {
             if ((e.ctrlKey || e.metaKey) && e.key === 'Enter') {
               e.preventDefault();
-              trySend();
+              void trySend();
             }
           }}
         >

@@ -5,7 +5,7 @@
 import { create } from 'zustand';
 
 export type SettingsSection =
-  'conta' | 'email' | 'equipe' | 'aparencia' | 'integracoes' | 'seguranca' | 'auditoria' | 'sobre';
+  'conta' | 'email' | 'equipe' | 'caixas' | 'aparencia' | 'integracoes' | 'seguranca' | 'auditoria' | 'sobre';
 
 interface SettingsState {
   /** Seção aberta, ou null com as configurações fechadas. */

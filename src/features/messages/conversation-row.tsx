@@ -6,6 +6,7 @@ import { formatShortDateTime } from '@/lib/format';
 import { cn } from '@/lib/utils';
 import { MessageListItem } from './message-list-item';
 import { previewText, type Conversation } from './threads';
+import { TeamBadges, type TeamRowInfo } from '@/features/team/team-badges';
 
 interface Props {
   conversation: Conversation;
@@ -14,6 +15,8 @@ interface Props {
   onSelect(id: string): void;
   /** Abre/fecha a conversa; `open` força o estado. */
   onToggle(conversationId: string, open?: boolean): void;
+  /** Caixa da equipe (PRD-02): status, responsável, notas. */
+  team?: TeamRowInfo;
 }
 
 /** Uma conversa na lista (PRD-01): quem escreveu, assunto, prévia e as mensagens ao abrir. */
@@ -23,9 +26,17 @@ export const ConversationRow = memo(function ConversationRow({
   expanded,
   onSelect,
   onToggle,
+  team,
 }: Props) {
   if (c.emails.length === 1) {
-    return <MessageListItem email={c.latest} selected={c.latest.id === selectedId} onSelect={onSelect} />;
+    return (
+      <MessageListItem
+        email={c.latest}
+        selected={c.latest.id === selectedId}
+        onSelect={onSelect}
+        team={team}
+      />
+    );
   }
   const containsSelected = c.emails.some((e) => e.id === selectedId);
   const preview = previewText(c.latest.parsed.text);
@@ -82,6 +93,11 @@ export const ConversationRow = memo(function ConversationRow({
           </span>
         </span>
         <span className={cn('truncate pl-5 text-sm', c.unread > 0 && 'font-semibold')}>{c.subject}</span>
+        {team && (
+          <span className="pl-5">
+            <TeamBadges info={team} />
+          </span>
+        )}
         {preview && (
           <span className="text-muted-foreground line-clamp-2 pl-5 text-xs leading-snug">{preview}</span>
         )}

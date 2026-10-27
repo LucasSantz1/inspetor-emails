@@ -4,6 +4,8 @@ import { cn } from '@/lib/utils';
 import { useAppearanceStore, type EditorTab } from '@/state/appearance-store';
 import { ThemeEditor } from './theme-editor';
 import { ThemeGallery } from './theme-gallery';
+import { CompanyThemeCard } from '@/features/team/company-theme-card';
+import { useAuthStore } from '@/state/auth-store';
 import { useTheme, type ThemePreference } from './use-theme';
 
 const MODES: { value: ThemePreference; label: string; icon: typeof SunIcon }[] = [
@@ -38,6 +40,7 @@ export function AppearancePanel() {
           ))}
         </div>
       </section>
+      {useAuthStore.getState().mode === 'login' && <CompanyThemeCard />}
       <section className="space-y-3">
         <h3 className="text-muted-foreground text-xs font-medium tracking-wide uppercase">Tema e logo</h3>
         <Tabs

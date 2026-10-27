@@ -6,6 +6,17 @@ import { MailApiError } from '@/services/mail/api-client';
 
 import type { Cargo, Permissao } from '@/shared/permissions';
 import type { ServerEndpoint } from '@/shared/mail-api';
+import type {
+  ComplianceRow,
+  ConversationState,
+  ConversationStatus,
+  Note,
+  PendingMention,
+  SharedInboxInput,
+  StoredSharedInbox,
+  VaultPolicy,
+} from '@/shared/team-api';
+import type { ThemeManifest } from '@/themes';
 
 export type { Cargo, Permissao };
 
@@ -170,6 +181,37 @@ export const authApi = {
   removeCrmIntegration: (id: string) => call('integracao-crm-remover', { id }),
   revealCrmSecret: (id: string, campo: string) =>
     call<{ valor: string | null }>('integracao-crm-chave', { id, campo }),
+
+  // Caixa da equipe (PRD-02) e notas (PRD-03)
+  sharedInboxes: () => call<StoredSharedInbox[]>('caixas', {}),
+  saveSharedInbox: (input: SharedInboxInput) => call<{ id: string }>('caixa-salvar', input),
+  removeSharedInbox: (id: string) => call('caixa-remover', { id }),
+  conversations: (caixa: string) => call<ConversationState[]>('conversas', { caixa }),
+  updateConversation: (
+    caixa: string,
+    chave: string,
+    patch: { status?: ConversationStatus; responsavelId?: string | null },
+  ) => call<ConversationState>('conversa', { caixa, chave, ...patch }),
+  replying: (caixa: string, chave: string, ativo: boolean) =>
+    call<ConversationState>('conversa-respondendo', { caixa, chave, ativo }),
+  notes: (caixa: string, chave: string) => call<Note[]>('notas', { caixa, chave }),
+  addNote: (caixa: string, chave: string, texto: string) => call<Note>('nota-criar', { caixa, chave, texto }),
+  removeNote: (id: string) => call('nota-apagar', { id }),
+  mentions: () => call<PendingMention[]>('mencoes', {}),
+
+  // Empresa: tema (PLT-16) e política do cofre (SEC-10)
+  company: () =>
+    call<{ tema: ThemeManifest | null; temaAtualizadoEm: number | null; politica: VaultPolicy }>(
+      'empresa',
+      {},
+    ),
+  setCompanyTheme: (tema: ThemeManifest | null) =>
+    call<{ tema: ThemeManifest | null }>('empresa-tema', { tema }),
+  setVaultPolicy: (p: { exigirCofre: boolean; bloqueioMaxMin: number | null }) =>
+    call<VaultPolicy>('empresa-politica', p),
+  reportVault: (r: { dispositivo: string; navegador: string; cofre: boolean; bloqueioMin: number }) =>
+    call<{ cumpre: boolean; politica: VaultPolicy }>('cofre-situacao', r),
+  vaultCompliance: () => call<{ politica: VaultPolicy; pessoas: ComplianceRow[] }>('cofre-relatorio', {}),
 };
 
 /** Sugestão de usuário a partir do nome: "Ana Souza" → "ana.souza". */

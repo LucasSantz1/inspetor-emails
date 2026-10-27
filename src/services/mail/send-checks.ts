@@ -8,7 +8,7 @@ import { LOOKALIKE_TARGETS } from '@/core/analysis/lexicon';
 import { normalizeText, type SignalHighlight } from '@/core';
 
 export interface SendWarning {
-  readonly id: 'anexo-esquecido' | 'destinatario-parecido';
+  readonly id: 'anexo-esquecido' | 'destinatario-parecido' | 'resposta-duplicada';
   readonly message: string;
   readonly highlight?: SignalHighlight;
 }

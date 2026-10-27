@@ -172,6 +172,8 @@ export interface MailAccount {
   readonly secret?: EncryptedSecret;
   /** PLT-08: id da conta guardada no servidor (login da equipe). A senha fica só lá. */
   readonly serverId?: string;
+  /** PRD-02: caixa da equipe (ex.: contato@). Configurada pelo administrador; a senha fica no servidor. */
+  readonly sharedId?: string;
   readonly signature?: AccountSignature;
   readonly createdAt: number;
   readonly updatedAt: number;

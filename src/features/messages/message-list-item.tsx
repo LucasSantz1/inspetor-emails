@@ -8,6 +8,7 @@ import { cn } from '@/lib/utils';
 import type { InspectedEmail } from '@/services/inspection';
 import { SenderChip } from '@/features/reader/sender-trust';
 import { previewText } from './threads';
+import { TeamBadges, type TeamRowInfo } from '@/features/team/team-badges';
 
 interface Props {
   email: InspectedEmail;
@@ -15,9 +16,17 @@ interface Props {
   onSelect(id: string): void;
   /** Dentro de uma conversa aberta: recuado e com prévia de uma linha. */
   nested?: boolean;
+  /** Caixa da equipe (PRD-02): status, responsável, notas. */
+  team?: TeamRowInfo;
 }
 
-export const MessageListItem = memo(function MessageListItem({ email, selected, onSelect, nested }: Props) {
+export const MessageListItem = memo(function MessageListItem({
+  email,
+  selected,
+  onSelect,
+  nested,
+  team,
+}: Props) {
   const { parsed: p, analysis: a } = email;
   const preview = previewText(p.text);
   const unread = !!email.meta.remote && !email.meta.remote.flags.includes('\\Seen');
@@ -69,6 +78,7 @@ export const MessageListItem = memo(function MessageListItem({ email, selected, 
             {preview}
           </span>
         )}
+        {team && <TeamBadges info={team} />}
         <span className="flex flex-wrap items-center gap-1.5">
           <RiskBadge level={a.level} score={a.score} />
           <SenderChip email={email} />

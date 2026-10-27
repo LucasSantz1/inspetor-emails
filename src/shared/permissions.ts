@@ -49,7 +49,13 @@ export type Permissao =
   /** Mudar o cargo de alguém e cadastrar administradores ou gestores. */
   | 'equipe.cargos'
   /** Ver a trilha de auditoria. */
-  | 'auditoria.ver';
+  | 'auditoria.ver'
+  /** Criar e configurar as caixas da equipe (contato@) e escolher quem participa (PRD-02). */
+  | 'caixas.gerir'
+  /** Atender conversas da caixa da equipe: responsável, status e notas internas (PRD-02, PRD-03). */
+  | 'conversas.atender'
+  /** Tema e política de segurança da empresa (PLT-16, SEC-10). */
+  | 'empresa.configurar';
 
 const TODOS: readonly Cargo[] = CARGOS;
 const QUEM_TRABALHA: readonly Cargo[] = ['admin', 'gestor', 'corretor'];
@@ -66,6 +72,9 @@ const REGRAS: Record<Permissao, readonly Cargo[]> = {
   'equipe.gerir': ['admin', 'gestor'],
   'equipe.cargos': ['admin'],
   'auditoria.ver': ['admin', 'gestor', 'auditor'],
+  'caixas.gerir': ['admin', 'gestor'],
+  'conversas.atender': QUEM_TRABALHA,
+  'empresa.configurar': ['admin'],
 };
 
 export function pode(cargo: Cargo, permissao: Permissao): boolean {
@@ -113,4 +122,7 @@ export const MENSAGEM_SEM_PERMISSAO: Record<Permissao, string> = {
   'equipe.gerir': 'Só administradores e gestores cuidam da equipe.',
   'equipe.cargos': 'Só administradores mudam cargos.',
   'auditoria.ver': 'Só administradores, gestores e auditores veem a trilha de auditoria.',
+  'caixas.gerir': 'Só administradores e gestores configuram as caixas da equipe.',
+  'conversas.atender': 'Seu cargo (auditor) só consulta: não muda responsável, status nem escreve notas.',
+  'empresa.configurar': 'Só administradores mudam o tema e a política de segurança da empresa.',
 };

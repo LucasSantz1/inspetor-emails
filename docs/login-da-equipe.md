@@ -63,12 +63,15 @@ toda usa sem ver as chaves. Quem quiser ainda conecta um CRM só para si, neste 
 Cada pessoa tem um cargo. O servidor confere o cargo em cada pedido; a tela só esconde o que a
 pessoa não pode usar.
 
-| Cargo         | Para quem                   | O que pode                                                                     |
-| ------------- | --------------------------- | ------------------------------------------------------------------------------ |
-| Administrador | dono, TI                    | Tudo, inclusive mudar cargos e conectar o CRM da empresa                       |
-| Gestor        | quem coordena a equipe      | E-mail e CRM (inclusive o da empresa); cuida de corretores e auditores; trilha |
-| Corretor      | quem atende os clientes     | E-mail e CRM do dia a dia                                                      |
-| Auditor       | conferência, jurídico, LGPD | Só consulta: lê e-mails e vê a trilha; não envia, não move, não grava no CRM   |
+| Cargo         | Para quem                   | O que pode                                                                                                           |
+| ------------- | --------------------------- | -------------------------------------------------------------------------------------------------------------------- |
+| Administrador | dono, TI                    | Tudo, inclusive mudar cargos, o CRM e as caixas da empresa, o tema e a política do cofre                             |
+| Gestor        | quem coordena a equipe      | E-mail e CRM (inclusive o da empresa); caixas da equipe; cuida de corretores e auditores; trilha; relatório do cofre |
+| Corretor      | quem atende os clientes     | E-mail e CRM do dia a dia; atende a caixa da equipe (status, responsável, notas)                                     |
+| Auditor       | conferência, jurídico, LGPD | Só consulta: lê e-mails, notas e a trilha; não envia, não move, não grava no CRM                                     |
+
+Caixa da equipe (contato@), notas internas, tema da empresa e política do cofre:
+[caixa-da-equipe.md](caixa-da-equipe.md).
 
 Para mudar o cargo de alguém: **Configurações → Equipe →** menu **⋯** da pessoa **→ Mudar cargo**
 (só administrador). Vale na hora.

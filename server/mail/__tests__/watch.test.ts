@@ -280,7 +280,7 @@ describe('canal de eventos /api/eventos (SSE)', () => {
     expect(s.status).toBe(200);
     expect(s.type).toContain('text/event-stream');
     await until(() => s.events.some((e) => e.event === 'pronto'));
-    expect(s.events.find((e) => e.event === 'pronto')!.data).toEqual({ contas: [id] });
+    expect(s.events.find((e) => e.event === 'pronto')!.data).toEqual({ contas: [id], caixas: [] });
     await until(() => s.events.some((e) => e.event === 'estado' && e.data.estado === 'ouvindo'));
     await deliver('Visita amanhã');
     await until(() => s.events.some((e) => e.event === 'novo'));

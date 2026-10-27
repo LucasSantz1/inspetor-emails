@@ -15,8 +15,8 @@ tema da comunidade ou criar o tema da própria empresa, com logo, nome e cores.
   - cores dos modos claro e escuro, cantos e fonte, com prévia ao vivo dos dois modos;
   - avisos quando alguma combinação de cores fica difícil de ler (contraste abaixo de 4,5:1).
 - **Compartilhar:** "Exportar arquivo" gera um `.inspetor-tema.json`. Quem receber usa "Importar tema".
-- O tema fica guardado **neste navegador**. A partir da release R1 (com o banco de dados), o
-  administrador define o tema da empresa uma vez e ele vale para toda a equipe.
+- O tema fica guardado **neste navegador**. Com o login da equipe (0.22.0), o administrador define o
+  tema da empresa uma vez e ele vale para toda a equipe ([caixa-da-equipe.md](caixa-da-equipe.md#tema-da-empresa-administrador)).
 
 **O que um tema nunca muda:** as cores de alerta (golpe, suspeito, spam, atenção). Assim um golpe
 nunca parece um e-mail normal, em nenhum tema.
@@ -78,11 +78,11 @@ Cores disponíveis: `primary`, `primaryForeground`, `background`, `foreground`, 
 
 ## Próximos passos
 
-| Quando             | O que entra                                                                                                                  |
-| ------------------ | ---------------------------------------------------------------------------------------------------------------------------- |
-| R0 (0.5.0, pronto) | Temas prontos, editor com logo, importar e exportar arquivo, galeria da comunidade embutida                                  |
-| R1                 | Tema da empresa no servidor, definido pelo administrador para toda a equipe (PLT-16); assinatura de e-mail com logo (PRD-10) |
-| R3                 | Galeria online da comunidade dentro do app, com revisão, avaliações e verificação de autoria (OSS-04)                        |
-| Ideias             | Cor ou logo por conta de e-mail, para separar empresas diferentes na mesma tela; papel de parede leve                        |
+| Quando             | O que entra                                                                                                                |
+| ------------------ | -------------------------------------------------------------------------------------------------------------------------- |
+| R0 (0.5.0, pronto) | Temas prontos, editor com logo, importar e exportar arquivo, galeria da comunidade embutida                                |
+| R1 (pronto)        | Tema da empresa no servidor, definido pelo administrador para toda a equipe (PLT-16, 0.22.0); assinatura com logo (PRD-10) |
+| R3                 | Galeria online da comunidade dentro do app, com revisão, avaliações e verificação de autoria (OSS-04)                      |
+| Ideias             | Cor ou logo por conta de e-mail, para separar empresas diferentes na mesma tela; papel de parede leve                      |
 
 Decisão de arquitetura: [ADR-0008](adr/0008-temas.md).

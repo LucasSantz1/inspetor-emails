@@ -8,6 +8,7 @@ import {
   ArrowLeftIcon,
   ChevronRightIcon,
   CircleUserRoundIcon,
+  InboxIcon,
   InfoIcon,
   MailIcon,
   PaletteIcon,
@@ -34,6 +35,7 @@ import { useSecurityStore } from '@/state/security-store';
 import { useSettingsStore, type SettingsSection } from '@/state/settings-store';
 import { AboutPanel } from './about-panel';
 import { EmailAccountsPanel } from './email-accounts-panel';
+import { SharedInboxesPanel } from '@/features/team/shared-inboxes-panel';
 
 interface SectionInfo {
   readonly id: SettingsSection;
@@ -68,6 +70,15 @@ const SECTIONS: readonly SectionInfo[] = [
     description: 'Quem entra no Inspetor. Cada pessoa recebe um usuário e uma senha temporária.',
     icon: UsersIcon,
     panel: () => (useAuthStore.getState().mode === 'login' ? <TeamPanel /> : <LoginOffPanel what="equipe" />),
+  },
+  {
+    id: 'caixas',
+    group: 'Empresa',
+    label: 'Caixas da equipe',
+    description: 'Contas da empresa (como contato@) atendidas juntas, com responsável, status e notas.',
+    icon: InboxIcon,
+    panel: () =>
+      useAuthStore.getState().mode === 'login' ? <SharedInboxesPanel /> : <LoginOffPanel what="caixas" />,
   },
   {
     id: 'aparencia',
@@ -121,10 +132,12 @@ function useAvailableSections(): readonly SectionInfo[] {
   const user = useAuthStore((s) => s.user);
   const verEquipe = useCan('equipe.ver');
   const verTrilha = useCan('auditoria.ver');
+  const gerirCaixas = useCan('caixas.gerir');
   return SECTIONS.filter((s) => {
     if (s.id === 'conta') return mode === 'login' && !!user;
     if (s.id === 'equipe') return mode !== 'login' || verEquipe;
     if (s.id === 'auditoria') return mode !== 'login' || verTrilha;
+    if (s.id === 'caixas') return mode !== 'login' || gerirCaixas;
     return true;
   });
 }
@@ -159,7 +172,7 @@ function Nav({ sections, active }: { sections: readonly SectionInfo[]; active: S
                   >
                     <Icon className="text-muted-foreground size-4 shrink-0" aria-hidden />
                     <span className="flex-1">{label}</span>
-                    {loginOff && (id === 'equipe' || id === 'auditoria') && (
+                    {loginOff && (id === 'equipe' || id === 'auditoria' || id === 'caixas') && (
                       <span className="text-muted-foreground rounded border px-1 text-[10px]">desligado</span>
                     )}
                     {id === 'seguranca' && alerts > 0 && (

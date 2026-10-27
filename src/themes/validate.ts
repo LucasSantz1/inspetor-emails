@@ -1,4 +1,4 @@
-import { contrastRatio, isHexColor, normalizeHex, readableOn } from './colors';
+import { contrastRatio, isHexColor, normalizeHex, readableOn } from './colors.js';
 import {
   COLOR_TOKENS,
   LOGO_TYPES,
@@ -12,7 +12,7 @@ import {
   type ThemeManifest,
   type ThemeMode,
   type ThemePalette,
-} from './format';
+} from './format.js';
 
 export type ThemeParseResult =
   | { readonly ok: true; readonly theme: ThemeManifest; readonly warnings: string[] }

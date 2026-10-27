@@ -44,6 +44,7 @@ export function devMailApi(): Plugin {
               handler: mod.createRequestHandler({
                 serveSite: false,
                 auth: setup?.auth ?? null,
+                ...(setup ? { bus: setup.bus } : {}),
                 ...(loginOff ? { loginOff } : {}),
               }),
               retryAt: loginOff?.motivo === 'banco-indisponivel' ? Date.now() + 30_000 : Infinity,

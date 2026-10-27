@@ -39,7 +39,8 @@ if (problems.length) {
 
 // SEC-09: se o Redis ou o banco falharem, o contador segue na memória e o erro vai para o registro.
 const attemptsError = (error: unknown) => reportServerError('contador de tentativas', error);
-const authSetup = await createAuthFromEnv(process.env, attemptsError).catch((error: unknown) => {
+const busError = (error: unknown) => reportServerError('avisos da equipe (LISTEN/NOTIFY)', error);
+const authSetup = await createAuthFromEnv(process.env, attemptsError, busError).catch((error: unknown) => {
   console.error('Não foi possível conectar ao banco de dados (DATABASE_URL):', (error as Error).message);
   process.exit(1);
 });
@@ -66,6 +67,7 @@ const handler = createRequestHandler({
   version,
   attempts,
   ...(watcher ? { watcher } : {}),
+  ...(authSetup ? { bus: authSetup.bus } : {}),
   auth: authSetup?.auth ?? null,
   log: (e) => {
     // A verificação de saúde roda a cada 30 s: registrar só quando falha.
@@ -121,7 +123,10 @@ function shutdown(signal: string) {
   process.stdout.write(`${JSON.stringify({ t: new Date().toISOString(), msg: 'encerrando', signal })}\n`);
   watcher?.close();
   server.close(
-    () => void Promise.allSettled([attempts.close(), authSetup?.db.close()]).finally(() => process.exit(0)),
+    () =>
+      void Promise.allSettled([attempts.close(), authSetup?.bus.close(), authSetup?.db.close()]).finally(() =>
+        process.exit(0),
+      ),
   );
   server.closeIdleConnections();
   // Canais de eventos abertos: o navegador reconecta sozinho depois que o servidor voltar.

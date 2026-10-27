@@ -20,6 +20,9 @@ import { WrongPassphraseError } from '@/storage';
 import { passphraseProblem, passphraseStrength } from '@/storage/vault';
 import { AUTO_LOCK_OPTIONS, useSecurityStore } from '@/state/security-store';
 import { useSecurityChecks } from './use-security-checks';
+import { useAuthStore } from '@/state/auth-store';
+import { useCompanyStore } from '@/state/company-store';
+import { VaultPolicyPanel } from '@/features/team/vault-policy-panel';
 
 const LEVEL: Record<CheckLevel, { icon: typeof CheckCircle2Icon; cls: string; label: string }> = {
   ok: { icon: CheckCircle2Icon, cls: 'risk-ok', label: 'Em ordem' },
@@ -61,7 +64,7 @@ function StrengthMeter({ value }: { value: string }) {
   );
 }
 
-function EnableVault() {
+export function EnableVault() {
   const enable = useSecurityStore((s) => s.enable);
   const [pass, setPass] = useState('');
   const [confirm, setConfirm] = useState('');
@@ -143,6 +146,8 @@ function EnableVault() {
 
 function ManageVault() {
   const { lockNow, changePassphrase, autoLockMinutes, setAutoLock } = useSecurityStore();
+  // SEC-10: a empresa pode limitar o tempo do bloqueio automático.
+  const max = useCompanyStore((s) => s.policy?.bloqueioMaxMin ?? null);
   const [changing, setChanging] = useState(false);
   const [current, setCurrent] = useState('');
   const [next, setNext] = useState('');
@@ -163,12 +168,15 @@ function ManageVault() {
             </SelectTrigger>
             <SelectContent>
               {AUTO_LOCK_OPTIONS.map((m) => (
-                <SelectItem key={m} value={String(m)}>
+                <SelectItem key={m} value={String(m)} disabled={max !== null && (m === 0 || m > max)}>
                   {m === 0 ? 'Nunca (não recomendado)' : `${m} minutos sem uso`}
                 </SelectItem>
               ))}
             </SelectContent>
           </Select>
+          {max !== null && (
+            <p className="text-muted-foreground text-xs">A empresa definiu no máximo {max} minutos.</p>
+          )}
         </div>
         <Button variant="outline" onClick={() => setChanging((c) => !c)}>
           <KeyRoundIcon /> Trocar senha
@@ -333,6 +341,12 @@ export function SecurityPanel() {
       </Section>
 
       <Section title="Cofre com senha">{vault?.enabled ? <ManageVault /> : <EnableVault />}</Section>
+
+      {useAuthStore.getState().mode === 'login' && (
+        <Section title="Política da empresa">
+          <VaultPolicyPanel />
+        </Section>
+      )}
 
       <Section title="Seus dados neste navegador">
         <DataControls />

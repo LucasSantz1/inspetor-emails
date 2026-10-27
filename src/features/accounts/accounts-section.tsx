@@ -7,7 +7,9 @@ import {
   PencilIcon,
   PlusIcon,
   RefreshCwIcon,
+  SettingsIcon,
   Trash2Icon,
+  UsersIcon,
 } from 'lucide-react';
 import {
   AlertDialog,
@@ -34,6 +36,8 @@ import { useFoldersStore } from '@/state/folders-store';
 import type { Folder, MailAccount } from '@/storage';
 import { protocolOf } from '@/services/mail/connection';
 import { useCan } from '@/state/auth-store';
+import { useSettingsStore } from '@/state/settings-store';
+import { useTeamStore } from '@/state/team-store';
 import { useAccountDialog } from './account-dialog-store';
 import { MailboxDialogs, type MailboxRequest } from './mailbox-dialogs';
 import { leafTitle } from './mailbox-helpers';
@@ -138,8 +142,15 @@ function AccountBlock({
   onRequest(r: MailboxRequest): void;
 }) {
   // Pastas no servidor: só IMAP (POP3 não tem) e só quem pode organizar (auditor só consulta).
+  // Na caixa da equipe, pastas só o administrador ou o gestor criam (valem para todo mundo).
   const canOrganize = useCan('email.organizar');
-  const folders = protocolOf(account) === 'imap' && canOrganize;
+  const canManageShared = useCan('caixas.gerir');
+  const shared = !!account.sharedId;
+  const folders = protocolOf(account) === 'imap' && canOrganize && (!shared || canManageShared);
+  const mentions = useTeamStore((s) =>
+    shared ? s.mentions.filter((m) => m.caixa === account.sharedId).length : 0,
+  );
+  const openSettings = useSettingsStore((s) => s.openSettings);
   const [collapsed, setCollapsed] = useState(false);
   const [confirm, setConfirm] = useState(false);
   const { refreshMailboxes, removeAccount } = useAccountsStore();
@@ -155,12 +166,35 @@ function AccountBlock({
           aria-expanded={!collapsed}
           className="hover:bg-sidebar-accent/70 focus-visible:ring-ring flex min-w-0 flex-1 items-center gap-2 rounded-md px-2 py-1.5 text-left outline-none focus-visible:ring-2"
         >
-          <span className="bg-primary text-primary-foreground flex size-6 shrink-0 items-center justify-center rounded-full text-xs font-semibold uppercase">
-            {(account.label || account.email)[0]}
-          </span>
+          {shared ? (
+            <span
+              className="bg-primary/15 text-primary flex size-6 shrink-0 items-center justify-center rounded-full"
+              title="Caixa da equipe"
+            >
+              <UsersIcon className="size-3.5" aria-hidden />
+            </span>
+          ) : (
+            <span className="bg-primary text-primary-foreground flex size-6 shrink-0 items-center justify-center rounded-full text-xs font-semibold uppercase">
+              {(account.label || account.email)[0]}
+            </span>
+          )}
           <span className="min-w-0 flex-1 leading-tight">
-            <span className="block truncate text-sm font-medium">{account.label}</span>
-            <span className="text-muted-foreground block truncate text-xs">{account.email}</span>
+            <span className="flex items-center gap-1.5 truncate text-sm font-medium">
+              <span className="truncate">{account.label}</span>
+              {mentions > 0 && (
+                <span
+                  className="bg-primary text-primary-foreground rounded-full px-1.5 text-[11px] font-semibold"
+                  aria-label={`${mentions} menção(ões) a você`}
+                  title="Você foi mencionado em notas desta caixa"
+                >
+                  @{mentions}
+                </span>
+              )}
+            </span>
+            <span className="text-muted-foreground block truncate text-xs">
+              {account.email}
+              {shared && ' · equipe'}
+            </span>
           </span>
           <ChevronDownIcon
             className={cn(
@@ -185,13 +219,23 @@ function AccountBlock({
             <DropdownMenuItem onSelect={() => void refreshMailboxes(account.id)}>
               <RefreshCwIcon /> Atualizar lista de pastas
             </DropdownMenuItem>
-            <DropdownMenuItem onSelect={() => showDialog(account.id)}>
-              <PencilIcon /> Editar conta
-            </DropdownMenuItem>
-            <DropdownMenuSeparator />
-            <DropdownMenuItem variant="destructive" onSelect={() => setConfirm(true)}>
-              <Trash2Icon /> Desconectar conta
-            </DropdownMenuItem>
+            {shared ? (
+              canManageShared && (
+                <DropdownMenuItem onSelect={() => openSettings('caixas')}>
+                  <SettingsIcon /> Configurar caixa da equipe
+                </DropdownMenuItem>
+              )
+            ) : (
+              <>
+                <DropdownMenuItem onSelect={() => showDialog(account.id)}>
+                  <PencilIcon /> Editar conta
+                </DropdownMenuItem>
+                <DropdownMenuSeparator />
+                <DropdownMenuItem variant="destructive" onSelect={() => setConfirm(true)}>
+                  <Trash2Icon /> Desconectar conta
+                </DropdownMenuItem>
+              </>
+            )}
           </DropdownMenuContent>
         </DropdownMenu>
       </div>
@@ -270,7 +314,8 @@ export function AccountsSection({ onOpen }: { onOpen(id: string): void }) {
           Conecte uma conta (IMAP ou POP3) para receber, analisar e responder e-mails aqui.
         </button>
       ) : (
-        accounts.map((a) => (
+        // Caixas da equipe primeiro: é onde o cliente costuma escrever (contato@).
+        [...accounts.filter((a) => a.sharedId), ...accounts.filter((a) => !a.sharedId)].map((a) => (
           <AccountBlock
             key={a.id}
             account={a}

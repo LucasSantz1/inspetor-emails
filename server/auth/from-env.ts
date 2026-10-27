@@ -9,6 +9,7 @@ import { migrate } from '../db/migrate.js';
 import { parseKeyList, parseMasterKey, type Keyring } from './crypto.js';
 import { createAuthService, type AuthService } from './service.js';
 import { createAttemptsFromEnv, type AttemptStore } from '../security/attempts.js';
+import { createPgTeamBus, type ListenClient, type TeamBus } from '../team/bus.js';
 
 export interface AuthSetup {
   readonly auth: AuthService;
@@ -17,6 +18,8 @@ export interface AuthSetup {
   readonly attempts: AttemptStore;
   readonly migrations: string[];
   readonly ephemeralKey: boolean;
+  /** Avisos da equipe entre réplicas (LISTEN/NOTIFY no mesmo banco). */
+  readonly bus: TeamBus;
 }
 
 /** Problemas de configuração do login que impedem subir em produção. */
@@ -36,6 +39,7 @@ export function authConfigProblems(env: NodeJS.ProcessEnv, production: boolean):
 export async function createAuthFromEnv(
   env: NodeJS.ProcessEnv = process.env,
   onAttemptsError: (error: unknown) => void = () => {},
+  onBusError: (error: unknown) => void = () => {},
 ): Promise<AuthSetup | null> {
   const url = env.DATABASE_URL?.trim();
   if (!url) return null;
@@ -47,7 +51,18 @@ export async function createAuthFromEnv(
   const db = createDb(await createPgDriver(url));
   const migrations = await migrate(db);
   const attempts = await createAttemptsFromEnv(env, db, onAttemptsError);
+  const { default: pg } = await import('pg');
+  const bus = createPgTeamBus(
+    () =>
+      new pg.Client({
+        connectionString: url,
+        application_name: 'inspetor-emails-avisos',
+      }) as unknown as ListenClient,
+    (channel, payload) => db.asOwner.query('SELECT pg_notify($1, $2)', [channel, payload]),
+    { onError: onBusError },
+  );
   return {
+    bus,
     auth: createAuthService(db, { masterKey, keyring, attempts }),
     db,
     attempts,

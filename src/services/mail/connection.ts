@@ -8,6 +8,7 @@ import { accountRepository, type MailAccount } from '@/storage';
  */
 export async function connectionFor(account: MailAccount): Promise<AccountForRequest> {
   if (account.serverId) return { contaServidor: account.serverId };
+  if (account.sharedId) return { caixaServidor: account.sharedId };
   return {
     email: account.email,
     protocol: protocolOf(account),

@@ -642,16 +642,17 @@ export class IndexedDbFolderRepository
   async saveAccount(input: MailAccountInput, id?: string): Promise<MailAccount> {
     const db = await this.db();
     const current = id ? await db.get('accounts', id) : undefined;
-    if (!current && !input.password && !input.serverId) throw new Error('Informe a senha da conta.');
+    const onServer = !!(input.serverId || input.sharedId);
+    if (!current && !input.password && !onServer) throw new Error('Informe a senha da conta.');
     const now = Date.now();
     const { password, ...data } = input;
     // Senha no servidor (PLT-08): a cópia deste navegador é apagada.
-    const secret = input.serverId
+    const secret = onServer
       ? undefined
       : password
         ? await encryptSecret(await this.secretKey(), password)
         : current?.secret;
-    if (!secret && !input.serverId) throw new Error('Informe a senha da conta.');
+    if (!secret && !onServer) throw new Error('Informe a senha da conta.');
     const account: MailAccount = {
       ...data,
       id: current?.id ?? newId(),

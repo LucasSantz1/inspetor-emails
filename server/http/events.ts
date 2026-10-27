@@ -11,6 +11,8 @@ import type { MailAccounts } from '../auth/mail-accounts.js';
 import type { AuthService, SessionUser } from '../auth/service.js';
 import { pode } from '../../src/shared/permissions.js';
 import { WatchLimitError, type MailWatcher, type WatchEvent } from '../mail/watch.js';
+import type { TeamBus, TeamEvent } from '../team/bus.js';
+import type { SharedInboxes } from '../team/shared-inboxes.js';
 import { NO_STORE } from './headers.js';
 
 export interface EventsOptions {
@@ -24,6 +26,9 @@ export interface EventsOptions {
   readonly heartbeatMs?: number;
   /** De quanto em quanto tempo a sessão é conferida de novo. */
   readonly recheckMs?: number;
+  /** Caixa da equipe e avisos da equipe (PRD-02, PRD-03, PLT-16, SEC-10). */
+  readonly caixas?: SharedInboxes;
+  readonly bus?: TeamBus;
 }
 
 const streams = new Map<string, number>();
@@ -98,7 +103,65 @@ export async function handleEvents(req: IncomingMessage, res: ServerResponse, op
       send('estado', { tipo: 'estado', conta: a.id, estado: 'parado' });
     }
   }
-  send('pronto', { contas: watched });
+  // Caixas da equipe: uma conexão IDLE por caixa, dividida por todas as pessoas que participam.
+  let memberOf = new Set<string>();
+  const sharedStops = new Map<string, () => void>();
+  const watchShared = async () => {
+    if (!options.caixas) return;
+    const ids = await options.caixas.memberOf(user).catch(() => [...memberOf]);
+    memberOf = new Set(ids);
+    for (const [id, stop] of sharedStops)
+      if (!memberOf.has(id)) {
+        stop();
+        sharedStops.delete(id);
+      }
+    for (const id of ids) {
+      if (sharedStops.has(id) || ended) continue;
+      try {
+        sharedStops.set(
+          id,
+          options.watcher.subscribe(
+            `caixa:${user.empresaId}`,
+            id,
+            () => options.caixas!.connection(user, id),
+            (e: WatchEvent) => send(e.tipo, { ...e, caixa: true }),
+          ),
+        );
+      } catch (e) {
+        if (!(e instanceof WatchLimitError)) throw e;
+        send('estado', { tipo: 'estado', conta: id, estado: 'parado', caixa: true });
+      }
+    }
+  };
+  stops.push(() => {
+    for (const stop of sharedStops.values()) stop();
+    sharedStops.clear();
+  });
+  await watchShared();
+  if (options.bus) {
+    // Só ids: quem recebe busca o resto pela API (com as permissões de sempre).
+    stops.push(
+      options.bus.subscribe(user.empresaId, (e: TeamEvent) => {
+        switch (e.tipo) {
+          case 'conversa':
+          case 'nota':
+            if (memberOf.has(e.caixa)) send(e.tipo, { tipo: e.tipo, caixa: e.caixa, chave: e.chave });
+            return;
+          case 'mencao':
+            if (e.para.includes(user.id) && memberOf.has(e.caixa))
+              send('mencao', { tipo: 'mencao', caixa: e.caixa, chave: e.chave, autor: e.autor });
+            return;
+          case 'caixas':
+            void watchShared().then(() => send('caixas', { tipo: 'caixas' }));
+            return;
+          case 'empresa':
+            send('empresa', { tipo: 'empresa', o: e.o });
+            return;
+        }
+      }),
+    );
+  }
+  send('pronto', { contas: watched, caixas: [...memberOf] });
 
   timers.push(setInterval(() => !ended && res.write(': ping\n\n'), options.heartbeatMs ?? 25_000));
   timers.push(

@@ -1,4 +1,4 @@
-import { useState } from 'react';
+import { useMemo, useState } from 'react';
 import { MailPlusIcon, PencilIcon, Trash2Icon } from 'lucide-react';
 import { toast } from 'sonner';
 import {
@@ -19,7 +19,9 @@ import { useSettingsStore } from '@/state/settings-store';
 
 /** Contas de e-mail conectadas: editar (servidor, senha, assinatura), conectar outra, desconectar. */
 export function EmailAccountsPanel() {
-  const accounts = useAccountsStore((s) => s.accounts);
+  // As caixas da equipe ficam em "Caixas da equipe" (configuradas pelo administrador).
+  const all = useAccountsStore((s) => s.accounts);
+  const accounts = useMemo(() => all.filter((a) => !a.sharedId), [all]);
   const removeAccount = useAccountsStore((s) => s.removeAccount);
   const show = useAccountDialog((s) => s.show);
   const close = useSettingsStore((s) => s.closeSettings);

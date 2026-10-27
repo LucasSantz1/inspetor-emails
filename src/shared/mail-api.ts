@@ -141,7 +141,11 @@ export type MailAccountConnection = z.input<typeof mailAccountConnectionSchema>;
 export interface ServerAccountRef {
   readonly contaServidor: string;
 }
-export type AccountForRequest = MailAccountConnection | ServerAccountRef;
+/** Caixa da equipe (PRD-02): também só o id; o servidor confere se a pessoa participa. */
+export interface SharedInboxRef {
+  readonly caixaServidor: string;
+}
+export type AccountForRequest = MailAccountConnection | ServerAccountRef | SharedInboxRef;
 type WithAccount<T> = T extends { account: unknown }
   ? Omit<T, 'account'> & { account: AccountForRequest }
   : T;
