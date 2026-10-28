@@ -47,7 +47,8 @@ jobs:
         with:
           fail-on-severity: moderate
           # Licenças que não podem entrar num projeto AGPL-3.0 distribuído.
-          deny-licenses: SSPL-1.0, BUSL-1.1, CC-BY-NC-4.0, Commons-Clause
+          # (Commons Clause não tem identificador SPDX próprio; aparece como LicenseRef e é revisto à mão.)
+          deny-licenses: SSPL-1.0, BUSL-1.1, CC-BY-NC-4.0
 
   segredos:
     name: Segredos no histórico (gitleaks)

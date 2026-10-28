@@ -1,0 +1,8 @@
+# Semgrep: o que não é código do app. Com este arquivo, a lista padrão do Semgrep é substituída,
+# então node_modules e as pastas geradas entram aqui também.
+node_modules/
+dist/
+dist-server/
+coverage/
+# Certificado de teste autoassinado para localhost (server/mail/__tests__/fixtures/README.md).
+server/mail/__tests__/fixtures/test-key.pem
