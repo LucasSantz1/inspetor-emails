@@ -56,7 +56,7 @@
     "eslint-plugin-react-hooks": "^5.2.0",
     "eslint-plugin-react-refresh": "^0.4.26",
     "fake-indexeddb": "^6.2.6",
-    "globals": "^16.5.0",
+    "globals": "^17.13.0",
     "hoodiecrow-imap": "^3.3.1",
     "idb": "^8.0.4",
     "jsdom": "^26.1.0",
