@@ -39,7 +39,9 @@ jobs:
 
   revisao-de-dependencias:
     name: Dependências novas no pull request
-    if: github.event_name == 'pull_request'
+    # Precisa do grafo de dependências com GitHub Advanced Security: em repositório privado pessoal
+    # não existe, e as falhas conhecidas já são conferidas pelo `npm audit` acima.
+    if: github.event_name == 'pull_request' && !github.event.repository.private
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
