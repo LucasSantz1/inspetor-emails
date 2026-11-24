@@ -3,9 +3,14 @@
  * só os tipos (`import type`), para o zod não entrar no pacote do front-end.
  */
 import { z } from 'zod';
+import './zod-pt.js';
 import type { CrmCapability, CrmContact, CrmProperty } from './crm-providers.js';
 
 const value = z.string().max(8000);
+/** Campos de uma integração: nomes curtos e poucos (o pedido não cresce sem limite). */
+const fieldMap = z
+  .record(z.string().max(60), value)
+  .refine((o) => Object.keys(o).length <= 50, 'Campos demais na integração.');
 
 export const crmConnectionSchema = z.object({
   provider: z
@@ -14,12 +19,12 @@ export const crmConnectionSchema = z.object({
     .max(40)
     .regex(/^[a-z0-9-]+$/),
   /** Campos comuns (endereços, nomes). */
-  settings: z.record(value).default({}),
+  settings: fieldMap.default({}),
   /**
    * Chaves e tokens de uma integração deste navegador. Chegam a cada pedido e não são gravados.
    * Com o CRM da empresa (INT-05), ficam no servidor e o pedido traz só `integracaoServidor`.
    */
-  secrets: z.record(value).default({}),
+  secrets: fieldMap.default({}),
   /** Id da integração guardada no servidor (INT-05). O servidor monta a conexão com os dados de lá. */
   integracaoServidor: z.string().uuid().optional(),
   /** Teste do formulário: segredos guardados que o administrador quer apagar. */

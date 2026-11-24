@@ -8,6 +8,26 @@ sem aviso.
 
 Próximos passos na [ROADMAP.md](ROADMAP.md) (R1 · Trabalho em equipe, Sprint 9).
 
+## [0.22.1] · 2026-10-28
+
+Primeira verificação de segurança no GitHub. Detalhes no pull request.
+
+### Segurança
+
+- **zod 3.25 → 4.6.7** (GHSA-mrhx-c7xc-m3w5, alta): um pedido com lista muito grande podia esgotar a
+  memória do servidor na validação. Os campos de integração passaram a ter nome e quantidade
+  limitados.
+- **AES-GCM com etiqueta de 16 bytes sempre conferida** nas senhas e segredos guardados no servidor;
+  cifrado cortado é recusado (achado do Semgrep).
+- **Imagem Docker sem npm, npx, corepack e yarn**: eles traziam falhas conhecidas (sigstore,
+  pacote, picomatch, brace-expansion, ip-address) e o app não precisa deles para rodar.
+
+### Mudou
+
+- Mensagens de validação da API em português.
+- Verificação de segurança funciona em repositório privado: achados de CodeQL, Semgrep, gitleaks e
+  Trivy viram anotações no pull request e os relatórios ficam como artefato.
+
 ## [0.22.0] · 2026-10-27
 
 Sprint 8: a caixa contato@ atendida pela equipe. Detalhes em

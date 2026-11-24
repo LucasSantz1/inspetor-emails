@@ -28,8 +28,10 @@ describe('erros com contexto e sem dados pessoais (PLT-04)', () => {
   });
 
   it('a mensagem perde e-mails, endereços, IPs, documentos, chaves e textos citados', () => {
+    // Chave "sk_live_…" inventada: o teste confere que o registro de erros apaga chaves.
+    const fakeKey = 'sk_live_AbCdEfGhIjKlMnOpQrStUvWx'; // nosemgrep
     const msg = scrubMessage(
-      'Falha ao ler "Proposta do apto 302" de joao.silva@cliente.com.br via https://crm.exemplo.com/api?token=abc em 10.0.0.12; CPF 123.456.789-09; chave sk_live_AbCdEfGhIjKlMnOpQrStUvWx',
+      `Falha ao ler "Proposta do apto 302" de joao.silva@cliente.com.br via https://crm.exemplo.com/api?token=abc em 10.0.0.12; CPF 123.456.789-09; chave ${fakeKey}`,
     );
     expect(msg).not.toMatch(/joao|cliente\.com|crm\.exemplo|10\.0\.0\.12|123\.456|sk_live|Proposta/);
     expect(msg).toContain('<e-mail>');

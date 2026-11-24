@@ -71,17 +71,29 @@ export function parseMasterKey(value: string | undefined): Buffer | null {
   return key.length === 32 ? key : null;
 }
 
+/** Etiqueta de autenticação do AES-GCM: sempre 16 bytes, conferidos ao abrir. */
+const TAG = 16;
+
+/**
+ * Um cifrado cortado (etiqueta menor que 16 bytes) seria aceito pelo GCM com uma etiqueta curta,
+ * mais fácil de forjar. Recusa antes de tentar abrir.
+ */
+function checkSealed(sealed: Buffer) {
+  if (sealed.length < 12 + TAG) throw new Error('Dado cifrado incompleto.');
+}
+
 /** iv (12) + tag (16) + dados. `context` amarra o segredo ao dono (não dá para trocar de linha). */
 export function sealWithKey(key: Buffer, plaintext: string, context: string): Buffer {
   const iv = randomBytes(12);
-  const cipher = createCipheriv('aes-256-gcm', key, iv);
+  const cipher = createCipheriv('aes-256-gcm', key, iv, { authTagLength: TAG });
   cipher.setAAD(Buffer.from(context, 'utf8'));
   const data = Buffer.concat([cipher.update(plaintext, 'utf8'), cipher.final()]);
   return Buffer.concat([iv, cipher.getAuthTag(), data]);
 }
 
 export function openWithKey(key: Buffer, sealed: Buffer, context: string): string {
-  const decipher = createDecipheriv('aes-256-gcm', key, sealed.subarray(0, 12));
+  checkSealed(sealed);
+  const decipher = createDecipheriv('aes-256-gcm', key, sealed.subarray(0, 12), { authTagLength: TAG });
   decipher.setAAD(Buffer.from(context, 'utf8'));
   decipher.setAuthTag(sealed.subarray(12, 28));
   return Buffer.concat([decipher.update(sealed.subarray(28)), decipher.final()]).toString('utf8');
@@ -120,14 +132,15 @@ export function keyId(key: Buffer): string {
 
 function sealBytes(key: Buffer, plaintext: Buffer, context: string): Buffer {
   const iv = randomBytes(12);
-  const cipher = createCipheriv('aes-256-gcm', key, iv);
+  const cipher = createCipheriv('aes-256-gcm', key, iv, { authTagLength: TAG });
   cipher.setAAD(Buffer.from(context, 'utf8'));
   const data = Buffer.concat([cipher.update(plaintext), cipher.final()]);
   return Buffer.concat([iv, cipher.getAuthTag(), data]);
 }
 
 function openBytes(key: Buffer, sealed: Buffer, context: string): Buffer {
-  const decipher = createDecipheriv('aes-256-gcm', key, sealed.subarray(0, 12));
+  checkSealed(sealed);
+  const decipher = createDecipheriv('aes-256-gcm', key, sealed.subarray(0, 12), { authTagLength: TAG });
   decipher.setAAD(Buffer.from(context, 'utf8'));
   decipher.setAuthTag(sealed.subarray(12, 28));
   return Buffer.concat([decipher.update(sealed.subarray(28)), decipher.final()]);

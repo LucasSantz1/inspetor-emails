@@ -1,9 +1,18 @@
 # Configuração do gitleaks (varredura de segredos no histórico do git).
-# Usa as regras padrão e libera só o certificado de teste autoassinado para localhost, criado
-# para os testes de TLS do POP3 (server/mail/__tests__/fixtures/README.md). Ele não protege nada.
+# Usa as regras padrão e libera:
+#   - o certificado de teste autoassinado para localhost, criado para os testes de TLS do POP3
+#     (server/mail/__tests__/fixtures/README.md). Ele não protege nada;
+#   - os arquivos de teste. Eles usam tokens e chaves inventados de propósito (a regra do projeto
+#     proíbe dados reais em testes, veja CONTRIBUTING.md): JWT falso para o ImobiBrasil, "sk_live_…"
+#     falso para conferir que o registro de erros apaga chaves, códigos de acesso de exemplo.
+#     Código do app (fora dos testes) continua sendo varrido inteiro.
 [extend]
 useDefault = true
 
 [allowlist]
-description = "Certificado de teste para localhost"
-paths = ['''server/mail/__tests__/fixtures/test-key\.pem''']
+description = "Certificado de teste para localhost e valores inventados dos testes"
+paths = [
+  '''server/mail/__tests__/fixtures/test-key\.pem''',
+  '''(^|/)__tests__/''',
+  '''\.test\.(ts|tsx|mjs)$''',
+]

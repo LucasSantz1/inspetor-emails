@@ -1,7 +1,7 @@
 {
   "name": "inspetor-emails",
   "private": true,
-  "version": "0.22.0",
+  "version": "0.22.1",
   "description": "Cliente de e-mail web com detecção de golpes, para rodar no servidor da própria empresa (Docker) ou na Vercel.",
   "type": "module",
   "engines": {
@@ -34,7 +34,7 @@
     "jsqr": "1.4.0",
     "nodemailer": "^10.1.7",
     "pg": "8.23.1",
-    "zod": "^3.25.76"
+    "zod": "^4.6.7"
   },
   "devDependencies": {
     "@electric-sql/pglite": "^0.5.10",

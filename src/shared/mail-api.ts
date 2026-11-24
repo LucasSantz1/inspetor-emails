@@ -6,6 +6,7 @@
  * zod não entre no pacote do front-end.
  */
 import { z } from 'zod';
+import './zod-pt.js';
 
 export { MAIL_LIMITS } from './mail-limits.js';
 

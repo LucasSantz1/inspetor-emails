@@ -20,6 +20,10 @@ import { AuthError, type AuthService, type SessionUser } from './service.js';
 
 const context = (id: string, empresaId: string) => `integracao-crm:${id}:${empresaId}`;
 const value = z.string().max(8000);
+/** Campos de uma integração: nomes curtos e poucos (o pedido não cresce sem limite). */
+const fieldMap = z
+  .record(z.string().max(60), value)
+  .refine((o) => Object.keys(o).length <= 50, 'Campos demais na integração.');
 
 export const crmIntegrationInputSchema = z.object({
   id: z.string().uuid().optional(),
@@ -29,9 +33,9 @@ export const crmIntegrationInputSchema = z.object({
     .max(40)
     .regex(/^[a-z0-9-]+$/),
   label: z.string().trim().min(1).max(120),
-  settings: z.record(value).default({}),
+  settings: fieldMap.default({}),
   /** Segredos novos. Vazio ou ausente mantém o guardado. */
-  secrets: z.record(value).default({}),
+  secrets: fieldMap.default({}),
   /** Segredos que o administrador pediu para apagar. */
   clearSecrets: z.array(z.string().max(60)).max(30).default([]),
 });
