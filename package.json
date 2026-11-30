@@ -30,7 +30,7 @@
   "dependencies": {
     "@redis/client": "6.3.0",
     "fast-xml-parser": "^5.11.2",
-    "imapflow": "^2.5.2",
+    "imapflow": "^2.12.2",
     "jsqr": "1.4.0",
     "nodemailer": "^10.1.7",
     "pg": "8.23.1",
