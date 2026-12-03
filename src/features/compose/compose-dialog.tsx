@@ -98,7 +98,8 @@ export function ComposeDialog() {
   // estiver aberta) e mostra se outra pessoa está respondendo ou já respondeu.
   const caixa = accounts.find((a) => a.id === draft?.accountId)?.sharedId ?? null;
   const chave = draft && caixa ? draftConversationKey(draft) : null;
-  const openedAt = useRef(Date.now());
+  // Marcado quando a resposta na caixa da equipe começa (efeito abaixo).
+  const openedAt = useRef(0);
   const teamState = useTeamStore((s) => (caixa && chave ? (s.conversations[caixa]?.[chave] ?? null) : null));
   const me = useAuthStore((s) => s.user?.id);
   useEffect(() => {

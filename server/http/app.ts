@@ -408,7 +408,7 @@ export function createRequestHandler(options: AppOptions = {}): Handler {
 
   return async (req, res) => {
     const started = Date.now();
-    let pathname = '/';
+    let pathname: string;
     try {
       pathname = new URL(req.url ?? '/', 'http://localhost').pathname;
     } catch {

@@ -18,6 +18,7 @@ import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
 import { copyToClipboard } from '@/lib/clipboard';
+import { useNow } from '@/lib/use-now';
 import { cn } from '@/lib/utils';
 import { jwtExpiry } from '@/shared/jwt';
 import type { Integration } from '@/storage';
@@ -68,8 +69,9 @@ export function ImobiBrasilToken({
   const fresh = values.apiToken?.trim() || null;
   const saved = !cleared && !!integration?.secretKeys.includes('apiToken');
   const has = !!fresh || saved;
+  const now = useNow();
   const exp = values.apiTokenExp ? Number(values.apiTokenExp) : fresh ? jwtExpiry(fresh) : null;
-  const expired = exp !== null && exp <= Date.now();
+  const expired = exp !== null && exp <= now;
 
   const generate = async () => {
     if (!values.apiLogin?.trim() || !senha) return;

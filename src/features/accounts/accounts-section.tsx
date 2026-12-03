@@ -41,7 +41,7 @@ import { useTeamStore } from '@/state/team-store';
 import { useAccountDialog } from './account-dialog-store';
 import { MailboxDialogs, type MailboxRequest } from './mailbox-dialogs';
 import { leafTitle } from './mailbox-helpers';
-import { mailboxIcon } from './mailbox-icon';
+import { MailboxIcon } from './mailbox-icon';
 
 function MailboxItem({
   folder,
@@ -57,7 +57,6 @@ function MailboxItem({
     r: Exclude<MailboxRequest, { kind: 'create' }> | { kind: 'subfolder'; folder: Folder },
   ) => void;
 }) {
-  const Icon = mailboxIcon(folder.source?.specialUse);
   // Subpastas aparecem recuadas embaixo da pasta de cima, como no Thunderbird.
   const depth = folder.source?.specialUse ? 0 : Math.min(4, folder.title.split(' / ').length - 1);
   const system = !!folder.source?.specialUse;
@@ -79,7 +78,7 @@ function MailboxItem({
         )}
       >
         <span className="flex items-center gap-2">
-          <Icon className="text-muted-foreground size-4 shrink-0" />
+          <MailboxIcon use={folder.source?.specialUse} className="text-muted-foreground size-4 shrink-0" />
           <span className="min-w-0 flex-1 truncate">{leafTitle(folder)}</span>
           {syncing && (
             <RefreshCwIcon className="text-muted-foreground size-3 animate-spin" aria-label="Sincronizando" />

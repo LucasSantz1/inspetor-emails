@@ -29,7 +29,7 @@ import {
   DropdownMenuLabel,
   DropdownMenuTrigger,
 } from '@/components/ui/dropdown-menu';
-import { mailboxIcon } from '@/features/accounts/mailbox-icon';
+import { MailboxIcon } from '@/features/accounts/mailbox-icon';
 import { sortMailboxes } from '@/services/mail/mailbox-names';
 import { Tooltip, TooltipContent, TooltipTrigger } from '@/components/ui/tooltip';
 import { draftFrom } from '@/services/mail/compose';
@@ -148,13 +148,12 @@ export function RemoteActions({ email, folder }: { email: InspectedEmail; folder
               Mover para a pasta
             </DropdownMenuLabel>
             {targets.map((f) => {
-              const Icon = mailboxIcon(f.source?.specialUse);
               return (
                 <DropdownMenuItem
                   key={f.id}
                   onSelect={() => void act(folder.id, [email.id], 'move', f.source!.path)}
                 >
-                  <Icon /> <span className="truncate">{f.title}</span>
+                  <MailboxIcon use={f.source?.specialUse} /> <span className="truncate">{f.title}</span>
                 </DropdownMenuItem>
               );
             })}
