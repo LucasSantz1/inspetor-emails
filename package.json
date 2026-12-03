@@ -28,7 +28,7 @@
     "detector:baseline": "UPDATE_BASELINE=1 vitest run src/core/evaluation"
   },
   "dependencies": {
-    "@redis/client": "6.3.0",
+    "@redis/client": "6.4.0",
     "fast-xml-parser": "^5.12.1",
     "imapflow": "^2.12.2",
     "jsqr": "1.4.0",
