@@ -8,6 +8,31 @@ sem aviso.
 
 Próximos passos na [ROADMAP.md](ROADMAP.md) (R1 · Trabalho em equipe, Sprint 9).
 
+## [0.22.2] · 2026-12-03
+
+### Mudou
+
+- Dependências atualizadas (versões pequenas, sem mudança de uso): imapflow 2.12, nodemailer 10.6,
+  fast-xml-parser 5.12, zustand 5.1, PGlite 0.6, Prettier 3.10, typescript-eslint 8.74 e outras
+  ferramentas de desenvolvimento; ações do GitHub (CodeQL, Trivy, docker/login,
+  dependency-review) nas versões novas.
+- Dependabot agrupado: toda segunda-feira, no máximo um pull request com as atualizações pequenas do
+  npm, um com as ações do GitHub e um para a imagem do Docker. Versões maiores continuam em pull
+  requests separados. `@types/node` e a imagem `node` acompanham o Node 22 do projeto.
+
+### Segurança
+
+- Falhas publicadas depois da 0.22.1: imagem Docker com os pacotes do Alpine atualizados na hora do
+  build (OpenSSL: CVE-2026-107494 e CVE-2026-124709; BusyBox: CVE-2026-140044); ferramentas de teste
+  com `ws` e `cross-spawn` corrigidos (não vão para o servidor).
+
+### Corrigido
+
+- Integrações e contas criadas no mesmo milissegundo apareciam em ordem aleatória (e um teste falhava
+  às vezes). Agora o desempate é pelo nome.
+- Teste do segundo fator depois da rotação de chaves falhava às vezes (o código de teste podia cair
+  dois passos de 30 s à frente). Só o teste mudou.
+
 ## [0.22.1] · 2026-10-28
 
 Primeira verificação de segurança no GitHub. Detalhes no pull request.

@@ -1,4 +1,11 @@
 # Atualizações automáticas de dependências (cadeia de suprimentos, OWASP Top 10:2025 A03).
+#
+# Para a lista de pull requests não encher: toda segunda-feira, no máximo
+#   - 1 PR com as atualizações pequenas (minor e patch) do npm, do app e das ferramentas juntas;
+#   - 1 PR com as ações do GitHub (as partes de uma mesma ação, como CodeQL init e analyze, sobem juntas);
+#   - 1 PR para a imagem base do Docker;
+#   - PRs separados só para versões maiores (mudam a forma de usar e pedem ajuste no código).
+# Falhas de segurança publicadas abrem PR na hora, fora deste calendário.
 version: 2
 updates:
   - package-ecosystem: npm
@@ -6,16 +13,42 @@ updates:
     schedule:
       interval: weekly
       day: monday
-    open-pull-requests-limit: 10
+      time: '06:00'
+      timezone: America/Sao_Paulo
+    open-pull-requests-limit: 5
+    commit-message:
+      prefix: build(deps)
     groups:
-      desenvolvimento:
-        dependency-type: development
+      atualizacoes-pequenas:
         update-types: [minor, patch]
+    ignore:
+      # O app roda no Node 22 (.nvmrc, Dockerfile): os tipos acompanham a versão do Node, não a última.
+      - dependency-name: '@types/node'
+        update-types: [version-update:semver-major]
+
   - package-ecosystem: github-actions
     directory: /
     schedule:
       interval: weekly
+      day: monday
+      time: '06:00'
+      timezone: America/Sao_Paulo
+    commit-message:
+      prefix: ci(deps)
+    groups:
+      acoes-do-github:
+        patterns: ['*']
+
   - package-ecosystem: docker
     directory: /
     schedule:
       interval: weekly
+      day: monday
+      time: '06:00'
+      timezone: America/Sao_Paulo
+    commit-message:
+      prefix: build(docker)
+    ignore:
+      # Mesma regra: a imagem segue a versão do Node do projeto (22); a troca de versão é decidida à parte.
+      - dependency-name: node
+        update-types: [version-update:semver-major]

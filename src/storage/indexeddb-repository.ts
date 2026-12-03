@@ -632,7 +632,8 @@ export class IndexedDbFolderRepository
 
   async listAccounts(): Promise<MailAccount[]> {
     const all = await (await this.db()).getAll('accounts');
-    return all.sort((a, b) => a.createdAt - b.createdAt);
+    // Criadas no mesmo milissegundo: desempata pelo nome, para a ordem não depender do id aleatório.
+    return all.sort((a, b) => a.createdAt - b.createdAt || a.label.localeCompare(b.label, 'pt-BR'));
   }
 
   async getAccount(id: string): Promise<MailAccount | undefined> {
@@ -680,7 +681,8 @@ export class IndexedDbFolderRepository
 
   async listIntegrations(): Promise<Integration[]> {
     const all = await (await this.db()).getAll('integrations');
-    return all.sort((a, b) => a.createdAt - b.createdAt);
+    // Criadas no mesmo milissegundo: desempata pelo nome, para a ordem não depender do id aleatório.
+    return all.sort((a, b) => a.createdAt - b.createdAt || a.label.localeCompare(b.label, 'pt-BR'));
   }
 
   async readIntegrationSecrets(integration: Integration): Promise<Record<string, string>> {
