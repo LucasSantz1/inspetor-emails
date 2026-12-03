@@ -3,8 +3,8 @@
 # Build:  docker build -t inspetor-emails .
 # Rodar:  docker compose up -d   (veja docs/servidor-proprio.md)
 
-ARG NODE_VERSION=22
-# Recomendado em produção: fixar as imagens pelo digest (node:22-alpine@sha256:…).
+ARG NODE_VERSION=26
+# Recomendado em produção: fixar as imagens pelo digest (node:26-alpine@sha256:…).
 # O Dependabot (docker) abre pull requests quando sai uma imagem nova.
 
 # 1) Dependências completas, para gerar o site e compilar o servidor

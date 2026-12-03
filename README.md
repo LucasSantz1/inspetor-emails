@@ -155,7 +155,7 @@ Coloque um proxy com HTTPS na frente (Caddy, nginx) e defina `TRUST_PROXY=true`.
 
 ## Desenvolver na sua máquina
 
-Requisitos: Node.js 20 ou superior.
+Requisitos: Node.js 26 (LTS) ou superior. O `.nvmrc` traz a versão: com nvm, `nvm use`.
 
 ```bash
 npm install

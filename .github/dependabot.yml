@@ -22,7 +22,7 @@ updates:
       atualizacoes-pequenas:
         update-types: [minor, patch]
     ignore:
-      # O app roda no Node 22 (.nvmrc, Dockerfile): os tipos acompanham a versão do Node, não a última.
+      # O app roda no Node 26 LTS (.nvmrc, Dockerfile): os tipos acompanham a versão do Node, não a última.
       - dependency-name: '@types/node'
         update-types: [version-update:semver-major]
 
@@ -49,6 +49,6 @@ updates:
     commit-message:
       prefix: build(docker)
     ignore:
-      # Mesma regra: a imagem segue a versão do Node do projeto (22); a troca de versão é decidida à parte.
+      # Mesma regra: a imagem segue a versão do Node do projeto (26); a troca de versão é decidida à parte.
       - dependency-name: node
         update-types: [version-update:semver-major]
