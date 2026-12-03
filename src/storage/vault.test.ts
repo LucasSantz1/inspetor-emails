@@ -165,3 +165,17 @@ describe('cofre · dados do navegador', () => {
     expect(await repo.getFolder(fresh.id)).toBeUndefined();
   });
 });
+
+describe('ordem das listas', () => {
+  it('integrações criadas no mesmo milissegundo saem sempre na mesma ordem (pelo nome)', async () => {
+    const { repo } = setup();
+    const now = vi.spyOn(Date, 'now').mockReturnValue(1_800_000_000_000);
+    try {
+      for (const label of ['Pipedrive', 'HubSpot', 'Agendor'])
+        await repo.saveIntegration({ provider: 'hubspot', label, settings: {}, secrets: {} });
+    } finally {
+      now.mockRestore();
+    }
+    expect((await repo.listIntegrations()).map((i) => i.label)).toEqual(['Agendor', 'HubSpot', 'Pipedrive']);
+  });
+});

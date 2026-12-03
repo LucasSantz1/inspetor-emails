@@ -26,18 +26,18 @@ ASVS 5.0 V15). Vale para mantenedores e para quem contribui.
 
 ## Ferramentas automáticas (CI)
 
-| Quando                  | O quê                                                                | Falha a CI se                                             |
-| ----------------------- | -------------------------------------------------------------------- | --------------------------------------------------------- |
-| Todo PR e push          | `npm run check` (tipos, lint, 270+ testes)                           | qualquer erro                                             |
-| Todo PR e push          | Qualidade do detector em 500 e-mails rotulados (relatório no resumo) | métrica principal piora mais de 0,5 ponto                 |
-| Todo PR, push e semanal | `npm audit`                                                          | produção com falha moderada+, desenvolvimento com alta+   |
-| Todo PR (repo público)  | Revisão de dependências novas                                        | falha moderada+ ou licença proibida                       |
-| Todo PR, push e semanal | gitleaks (histórico completo)                                        | segredo encontrado                                        |
-| Todo PR, push e semanal | CodeQL `security-extended` e Semgrep (OWASP, Node, React, segredos)  | achado de severidade ERRO (CodeQL: erro; avisos anotados) |
-| Todo PR, push e semanal | Testes de ataque (`npm run test:security`)                           | qualquer falha                                            |
-| Todo PR, push e semanal | Trivy na imagem e no Dockerfile/compose                              | falha alta ou crítica com correção                        |
-| Cada build              | SBOM CycloneDX (artefato)                                            | —                                                         |
-| Semanal                 | Dependabot (npm, Actions, Docker)                                    | —                                                         |
+| Quando                  | O quê                                                                         | Falha a CI se                                             |
+| ----------------------- | ----------------------------------------------------------------------------- | --------------------------------------------------------- |
+| Todo PR e push          | `npm run check` (tipos, lint, 270+ testes)                                    | qualquer erro                                             |
+| Todo PR e push          | Qualidade do detector em 500 e-mails rotulados (relatório no resumo)          | métrica principal piora mais de 0,5 ponto                 |
+| Todo PR, push e semanal | `npm audit`                                                                   | produção com falha moderada+, desenvolvimento com alta+   |
+| Todo PR (repo público)  | Revisão de dependências novas                                                 | falha moderada+ ou licença proibida                       |
+| Todo PR, push e semanal | gitleaks (histórico completo)                                                 | segredo encontrado                                        |
+| Todo PR, push e semanal | CodeQL `security-extended` e Semgrep (OWASP, Node, React, segredos)           | achado de severidade ERRO (CodeQL: erro; avisos anotados) |
+| Todo PR, push e semanal | Testes de ataque (`npm run test:security`)                                    | qualquer falha                                            |
+| Todo PR, push e semanal | Trivy na imagem e no Dockerfile/compose                                       | falha alta ou crítica com correção                        |
+| Cada build              | SBOM CycloneDX (artefato)                                                     | —                                                         |
+| Semanal                 | Dependabot agrupado: 1 PR de atualizações pequenas, 1 de Actions, 1 de Docker | —                                                         |
 
 Ações da CI são fixadas por commit (não por tag), e o Docker instala dependências com
 `--ignore-scripts`.
