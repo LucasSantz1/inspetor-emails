@@ -8,6 +8,16 @@ sem aviso.
 
 Próximos passos na [ROADMAP.md](ROADMAP.md) (R1 · Trabalho em equipe, Sprint 9).
 
+## [0.22.5] · 2026-12-03
+
+### Mudou
+
+- **Vite 8** (antes 7) e **@vitejs/plugin-react 6** (antes 5). O Vite 8 empacota com o Rolldown: o
+  build do app ficou cerca de 7 vezes mais rápido, e a divisão em pedaços (`charts`, `react`, `ui`)
+  passou de `manualChunks` para `rolldownOptions.output.codeSplitting`, com o mesmo resultado.
+- `vite.config.ts` importa o plugin da API de desenvolvimento com a extensão `.ts`, como pede o
+  carregador de configuração nativo que o Vite vai adotar.
+
 ## [0.22.4] · 2026-12-03
 
 ### Mudou
