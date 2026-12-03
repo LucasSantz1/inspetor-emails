@@ -60,7 +60,7 @@
     "hoodiecrow-imap": "^3.3.1",
     "idb": "^8.0.4",
     "jsdom": "^26.1.0",
-    "lucide-react": "^0.577.0",
+    "lucide-react": "^1.84.0",
     "pngjs": "^7.0.0",
     "prettier": "^3.10.2",
     "prettier-plugin-tailwindcss": "^0.8.1",
