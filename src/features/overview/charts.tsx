@@ -105,7 +105,10 @@ export function DistributionChart({
                 stroke="var(--card)"
                 strokeWidth={2}
                 isAnimationActive={false}
-                onClick={(d: { level?: RiskLevel }) => d.level && onSelect(d.level)}
+                onClick={(_setor, indice) => {
+                  const level = data[indice]?.level;
+                  if (level) onSelect(level);
+                }}
                 className="cursor-pointer outline-none"
               >
                 {data.map((d) => (
@@ -217,7 +220,10 @@ export function TimelineChart({ overview }: { overview: FolderOverview }) {
                   minTickGap={12}
                 />
                 <YAxis allowDecimals={false} tickLine={false} axisLine={false} tick={AXIS_TICK} width={40} />
-                <Tooltip content={<ChartTooltip />} cursor={{ fill: 'var(--muted)', opacity: 0.6 }} />
+                <Tooltip
+                  content={<ChartTooltip />}
+                  cursor={{ fill: 'var(--muted)', opacity: 0.6, stroke: 'none' }}
+                />
                 {STACK_ORDER.map((l, i) => (
                   <Bar
                     key={l}
@@ -274,7 +280,10 @@ export function SendersChart({ overview }: { overview: FolderOverview }) {
                 axisLine={false}
                 tick={<SingleLineTick maxChars={wide ? 24 : 17} />}
               />
-              <Tooltip content={<ChartTooltip />} cursor={{ fill: 'var(--muted)', opacity: 0.6 }} />
+              <Tooltip
+                content={<ChartTooltip />}
+                cursor={{ fill: 'var(--muted)', opacity: 0.6, stroke: 'none' }}
+              />
               {STACK_ORDER.map((l, i) => (
                 <Bar
                   key={l}
@@ -344,7 +353,10 @@ export function SignalsChart({ overview }: { overview: FolderOverview }) {
                 axisLine={false}
                 tick={<SingleLineTick maxChars={wide ? 40 : 22} />}
               />
-              <Tooltip content={<ChartTooltip />} cursor={{ fill: 'var(--muted)', opacity: 0.6 }} />
+              <Tooltip
+                content={<ChartTooltip />}
+                cursor={{ fill: 'var(--muted)', opacity: 0.6, stroke: 'none' }}
+              />
               <Bar
                 dataKey="count"
                 name="E-mails"
@@ -356,7 +368,8 @@ export function SignalsChart({ overview }: { overview: FolderOverview }) {
                 <LabelList
                   dataKey="count"
                   position="right"
-                  className="fill-foreground text-xs tabular-nums"
+                  fill="var(--foreground)"
+                  className="text-xs tabular-nums"
                 />
               </Bar>
             </BarChart>
