@@ -1,5 +1,17 @@
 import 'fake-indexeddb/auto';
 
+// Node 25+ tem localStorage e sessionStorage próprios (Web Storage do Node), que ficam vazios
+// (`undefined`) sem a opção --localstorage-file e escondem os do jsdom nos testes. Usa os do jsdom,
+// como no navegador.
+const jsdom = (globalThis as { jsdom?: { window: Window } }).jsdom;
+if (jsdom)
+  for (const key of ['localStorage', 'sessionStorage'] as const)
+    if (!globalThis[key])
+      Object.defineProperty(globalThis, key, {
+        configurable: true,
+        get: () => jsdom.window[key],
+      });
+
 // O jsdom não implementa Blob.arrayBuffer (todos os navegadores modernos implementam).
 if (typeof Blob !== 'undefined' && !Blob.prototype.arrayBuffer) {
   Blob.prototype.arrayBuffer = function arrayBuffer(this: Blob): Promise<ArrayBuffer> {

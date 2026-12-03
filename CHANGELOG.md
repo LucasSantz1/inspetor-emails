@@ -8,6 +8,16 @@ sem aviso.
 
 Próximos passos na [ROADMAP.md](ROADMAP.md) (R1 · Trabalho em equipe, Sprint 9).
 
+## [0.22.3] · 2026-12-03
+
+### Mudou
+
+- **Node.js 26 LTS** (antes 22): `.nvmrc`, imagem Docker (`node:26-alpine`), testes do GitHub e
+  `@types/node` 26. O Node 26 é LTS desde outubro de 2026, com suporte até abril de 2029; o 22 sai de
+  suporte em abril de 2027. Requisito para rodar na sua máquina: Node.js 26 ou superior.
+- Testes: no Node 25 ou superior, o `localStorage` do próprio Node escondia o do jsdom. A preparação
+  dos testes usa o do jsdom, como no navegador.
+
 ## [0.22.2] · 2026-12-03
 
 ### Mudou
