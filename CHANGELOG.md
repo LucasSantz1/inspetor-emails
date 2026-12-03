@@ -30,6 +30,8 @@ Próximos passos na [ROADMAP.md](ROADMAP.md) (R1 · Trabalho em equipe, Sprint 9
 
 - Integrações e contas criadas no mesmo milissegundo apareciam em ordem aleatória (e um teste falhava
   às vezes). Agora o desempate é pelo nome.
+- Teste do segundo fator depois da rotação de chaves falhava às vezes (o código de teste podia cair
+  dois passos de 30 s à frente). Só o teste mudou.
 
 ## [0.22.1] · 2026-10-28
 

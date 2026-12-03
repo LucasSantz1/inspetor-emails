@@ -206,10 +206,12 @@ describe('contas de e-mail no servidor (PLT-08)', () => {
       passwordParams: LIGHT,
     });
     expect((await createMailAccounts(auth2).connection(a, id)).password).toBe('senha-antiga-xyz');
-    const later = Date.now() + 31_000;
+    // O próximo passo de 30 s: sempre novo (o código da ativação não pode ser reusado) e dentro da
+    // tolerância de 1 passo. (Somar 31 s ao relógio podia cair 2 passos à frente e falhar às vezes.)
+    const next30s = counterAt(Date.now()) + 1;
     expect(
       await code(() =>
-        auth2.login({ usuario: 'paula', senha: ADMIN.senha, codigo: totpAt(secret, counterAt(later)) }, IP),
+        auth2.login({ usuario: 'paula', senha: ADMIN.senha, codigo: totpAt(secret, next30s) }, IP),
       ),
     ).toBe('OK'); // o segredo do segundo fator abre com a chave nova
   });
