@@ -1,3 +1,4 @@
+import { createElement } from 'react';
 import {
   ArchiveIcon,
   FileTextIcon,
@@ -9,6 +10,7 @@ import {
   StarIcon,
   Trash2Icon,
   type LucideIcon,
+  type LucideProps,
 } from 'lucide-react';
 import type { SpecialUse } from '@/shared/mail-api';
 
@@ -23,4 +25,9 @@ const ICONS: Record<Exclude<SpecialUse, null>, LucideIcon> = {
   flagged: StarIcon,
 };
 
-export const mailboxIcon = (use: SpecialUse | undefined): LucideIcon => (use ? ICONS[use] : FolderIcon);
+const mailboxIcon = (use: SpecialUse | undefined): LucideIcon => (use ? ICONS[use] : FolderIcon);
+
+/** Ícone da pasta. O componente vem de uma tabela fixa, então não é recriado a cada renderização. */
+export function MailboxIcon({ use, ...props }: { use: SpecialUse | undefined } & LucideProps) {
+  return createElement(mailboxIcon(use), props);
+}

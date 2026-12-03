@@ -320,7 +320,7 @@ export function createIntegrationsStore(repo: IntegrationRepository = integratio
         set({ freshToken: r.token });
         return r;
       } catch (e) {
-        throw new Error(friendly(e));
+        throw new Error(friendly(e), { cause: e });
       }
     },
 
@@ -392,7 +392,7 @@ export function createIntegrationsStore(repo: IntegrationRepository = integratio
         });
         return message;
       } catch (e) {
-        throw new Error(friendly(e));
+        throw new Error(friendly(e), { cause: e });
       }
     },
 

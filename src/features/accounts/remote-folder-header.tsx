@@ -35,7 +35,7 @@ import { protocolOf } from '@/services/mail/connection';
 import { useAccountsStore } from '@/state/accounts-store';
 import { useLiveMailStore } from '@/state/live-mail-store';
 import type { Folder } from '@/storage';
-import { mailboxIcon } from './mailbox-icon';
+import { MailboxIcon } from './mailbox-icon';
 
 export function RemoteFolderHeader({
   folder,
@@ -50,7 +50,6 @@ export function RemoteFolderHeader({
   const { syncFolder, act } = useAccountsStore();
   const [listOpen, setListOpen] = useState(false);
   const [confirmJunk, setConfirmJunk] = useState(false);
-  const Icon = mailboxIcon(source.specialUse);
   const live = useLiveMailStore((s) =>
     source.path.toUpperCase() === 'INBOX' && account?.serverId ? s.accounts[account.serverId] : undefined,
   );
@@ -67,7 +66,7 @@ export function RemoteFolderHeader({
       <div className="flex flex-col gap-3 sm:flex-row sm:items-start sm:justify-between">
         <div className="min-w-0 flex-1">
           <h1 className="flex items-center gap-2 text-xl font-semibold tracking-tight sm:text-2xl">
-            <Icon className="text-muted-foreground size-6 shrink-0" />
+            <MailboxIcon use={source.specialUse} className="text-muted-foreground size-6 shrink-0" />
             <span className="truncate">{folder.title}</span>
           </h1>
           <p className="text-muted-foreground mt-1 text-sm">

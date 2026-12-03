@@ -94,7 +94,7 @@ async function call(
   const allowHttp = base.protocol === 'http:' && base.hostname.toLowerCase().endsWith('.vistahost.com.br');
   const res = await ctx.http(url.toString(), { headers: { Accept: 'application/json' }, allowHttp });
   if (res.status === 400 || res.status === 401) {
-    let detail = '';
+    let detail: string;
     try {
       const body = JSON.parse(res.text()) as { message?: unknown };
       detail = Array.isArray(body.message) ? body.message.join(' ') : String(body.message ?? '');

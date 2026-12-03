@@ -91,7 +91,7 @@ export async function callApi<T>(
     clearTimeout(timer);
   }
 
-  let payload: MailApiResult<T> | null = null;
+  let payload: MailApiResult<T> | null;
   try {
     payload = (await response.json()) as MailApiResult<T>;
   } catch {

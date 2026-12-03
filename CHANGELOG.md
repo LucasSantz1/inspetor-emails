@@ -8,6 +8,41 @@ sem aviso.
 
 Próximos passos na [ROADMAP.md](ROADMAP.md) (R1 · Trabalho em equipe, Sprint 9).
 
+## [0.22.6] · 2026-12-03
+
+### Mudou
+
+- **ESLint 10** (antes 9), com `@eslint/js` 10 e **eslint-plugin-react-hooks 7** (o 5 não aceita o
+  ESLint 10). A configuração usa o `defineConfig` do próprio ESLint.
+- As regras novas acharam e corrigimos:
+  - valores iniciais que nunca eram lidos (`no-useless-assignment`);
+  - erros relançados sem a causa original (`preserve-caught-error`);
+  - ícone de pasta criado durante a renderização, agora o componente `MailboxIcon`;
+  - leitura da hora durante a renderização.
+- O aviso "Vencido" do token do ImobiBrasil agora aparece sozinho quando o prazo passa com a tela
+  aberta (`useNow`).
+- A regra `react-hooks/set-state-in-effect` ficou como aviso: 10 telas ainda sincronizam estado num
+  efeito (formulário que zera ao abrir, lista carregada ao montar). Corrigir isso pede refatorar essas
+  telas, fora desta atualização.
+
+## [0.22.5] · 2026-12-03
+
+### Mudou
+
+- **Vite 8** (antes 7) e **@vitejs/plugin-react 6** (antes 5). O Vite 8 empacota com o Rolldown: o
+  build do app ficou cerca de 7 vezes mais rápido, e a divisão em pedaços (`charts`, `react`, `ui`)
+  passou de `manualChunks` para `rolldownOptions.output.codeSplitting`, com o mesmo resultado.
+- `vite.config.ts` importa o plugin da API de desenvolvimento com a extensão `.ts`, como pede o
+  carregador de configuração nativo que o Vite vai adotar.
+
+## [0.22.4] · 2026-12-03
+
+### Mudou
+
+- **Recharts 3** nos gráficos da Visão geral (antes 2.15). A aparência e o clique nas categorias da
+  rosca continuam iguais: o clique agora usa a posição do setor, como pede a nova versão, e o realce
+  ao passar o mouse e os números ao lado das barras foram ajustados para ficar como antes.
+
 ## [0.22.3] · 2026-12-03
 
 ### Mudou

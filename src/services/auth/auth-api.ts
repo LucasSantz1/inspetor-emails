@@ -129,7 +129,7 @@ async function call<T>(op: string, body?: unknown): Promise<T> {
   } catch {
     throw new AuthApiError('NETWORK', 'Sem conexão com o servidor do app.');
   }
-  let payload: { ok: boolean; data?: T; error?: { code: string; message: string } } | null = null;
+  let payload: { ok: boolean; data?: T; error?: { code: string; message: string } } | null;
   try {
     payload = await res.json();
   } catch {
