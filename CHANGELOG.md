@@ -8,6 +8,14 @@ sem aviso.
 
 Próximos passos na [ROADMAP.md](ROADMAP.md) (R1 · Trabalho em equipe, Sprint 9).
 
+## [0.22.4] · 2026-12-03
+
+### Mudou
+
+- **Recharts 3** nos gráficos da Visão geral (antes 2.15). A aparência e o clique nas categorias da
+  rosca continuam iguais: o clique agora usa a posição do setor, como pede a nova versão, e o realce
+  ao passar o mouse e os números ao lado das barras foram ajustados para ficar como antes.
+
 ## [0.22.3] · 2026-12-03
 
 ### Mudou
